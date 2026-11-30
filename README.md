@@ -67,7 +67,8 @@ npm run dev
 | 变量名 | 说明 | 获取方式 |
 |--------|------|----------|
 | `DATABASE_URL` | 数据库连接字符串 | PostgreSQL数据库 |
-| `NEXTAUTH_URL` | 应用域名 | 生产环境域名 |
+| `NEXTAUTH_URL` | 应用域名 | 生产环境域名（`https://snapthere.app`） |
+| `NEXT_PUBLIC_BASE_URL` | 对外访问地址（构建期内联） | 生产环境域名（`https://snapthere.app`） |
 | `NEXTAUTH_SECRET` | NextAuth密钥 | 随机生成的安全字符串 |
 | `GOOGLE_CLIENT_ID` | Google OAuth客户端ID | [Google Cloud Console](https://console.cloud.google.com/) |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth客户端密钥 | Google Cloud Console |
@@ -88,7 +89,7 @@ npm run dev
 
 2. **配置环境变量**
    - 在Vercel项目设置中添加所有环境变量
-   - 确保 `NEXTAUTH_URL` 设置为生产域名
+   - 确保 `NEXTAUTH_URL` 与 `NEXT_PUBLIC_BASE_URL` 均设置为生产域名（`https://snapthere.app`，无尾斜杠）
 
 3. **配置数据库**
    - 推荐使用 [Supabase](https://supabase.com/) 或 [PlanetScale](https://planetscale.com/)

@@ -11,7 +11,8 @@
 
 ### 必需变量
 - `DATABASE_URL` - 数据库连接字符串
-- `NEXTAUTH_URL` - 应用的完整URL
+- `NEXTAUTH_URL` - 应用的完整URL（生产为 `https://snapthere.app`，无尾斜杠）
+- `NEXT_PUBLIC_BASE_URL` - 对外访问地址（生产为 `https://snapthere.app`，构建期内联，修改后需重新构建）
 - `NEXTAUTH_SECRET` - NextAuth.js密钥
 - `GOOGLE_CLIENT_ID` - Google OAuth客户端ID
 - `GOOGLE_CLIENT_SECRET` - Google OAuth客户端密钥
@@ -74,12 +75,13 @@ node scripts/pre-deploy-check.js
 npx prisma migrate deploy
 ```
 
-## 域名迁移
-如需进行域名迁移，请参考 `docs/deployment/DOMAIN_MIGRATION_GUIDE.md`。
+## 域名运维
+当前访问域名为 `snapthere.app`。DNS、HTTPS、环境变量、OAuth、验证与回滚步骤请参考
+`docs/deployment/DOMAIN_MIGRATION_GUIDE.md`（域名运维与迁移指南）。
 
 ## 相关文档
 - [Vercel部署详细步骤](docs/deployment/DEPLOY_TO_VERCEL.md)
-- [域名迁移指南](docs/deployment/DOMAIN_MIGRATION_GUIDE.md)
+- [域名运维与迁移指南](docs/deployment/DOMAIN_MIGRATION_GUIDE.md)
 - [Google OAuth配置](docs/oauth/GOOGLE_OAUTH_SETUP.md)
 - [Twitter OAuth配置](docs/oauth/TWITTER_OAUTH_SETUP.md)
 - [邮件服务配置](docs/services/EMAIL_SERVICE_GUIDE.md)

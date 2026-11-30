@@ -47,7 +47,7 @@ export const authOptions = {
     }),
     EmailProvider({
       server: "", // 不使用 SMTP，使用自定义发送函数
-      from: process.env.EMAIL_FROM || "noreply@snaphere.app",
+      from: process.env.EMAIL_FROM || "noreply@snapthere.app",
       sendVerificationRequest: async ({ identifier: email, url, provider }) => {
         try {
           // 检测用户语言偏好（可以从数据库或请求头获取）
