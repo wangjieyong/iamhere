@@ -1,4 +1,4 @@
-import { logError, withErrorHandler, ErrorCode, AppError } from '@/lib/error-handler'
+import { logError, withErrorHandler, ErrorCode, AppError, validators } from '@/lib/error-handler'
 
 // Mock console methods
 const mockConsoleError = jest.spyOn(console, 'error').mockImplementation()
@@ -84,5 +84,41 @@ describe('Error Handler', () => {
       expect(error.statusCode).toBe(500)
       expect(error.isOperational).toBe(true)
     })
+  })
+})
+describe('validators.validateLocation', () => {
+  it.each([
+    { lat: 0, lng: 0, address: 'Null Island' },
+    { lat: -0, lng: -0, address: 'Null Island' },
+    { lat: 90, lng: 180, address: 'North East corner' },
+    { lat: -90, lng: -180, address: 'South West corner' },
+    { lat: 48.8566, lng: 2.3522, address: 'Paris', name: 'Eiffel Tower' },
+  ])('accepts valid coordinates %p', (location) => {
+    expect(() => validators.validateLocation(location)).not.toThrow()
+  })
+
+  it.each([
+    null,
+    undefined,
+    {},
+    [],
+    { lat: 0 },
+    { lng: 0 },
+    { lat: '0', lng: 0, address: 'Null Island' },
+    { lat: Number.NaN, lng: 0, address: 'Null Island' },
+    { lat: Infinity, lng: 0, address: 'Null Island' },
+    { lat: 91, lng: 0, address: 'Null Island' },
+    { lat: 0, lng: 181, address: 'Null Island' },
+    { lat: 0, lng: 0, address: '   ' },
+    { lat: 0, lng: 0, address: 'Null Island', name: 123 },
+  ])('rejects invalid location %p with a 400 LOCATION_REQUIRED AppError', (location) => {
+    try {
+      validators.validateLocation(location)
+      throw new Error('validateLocation should have thrown')
+    } catch (error) {
+      expect(error).toBeInstanceOf(AppError)
+      expect((error as AppError).code).toBe(ErrorCode.LOCATION_REQUIRED)
+      expect((error as AppError).statusCode).toBe(400)
+    }
   })
 })

@@ -21,6 +21,9 @@
 - `GOOGLE_AI_API_KEY` - Google AI API密钥
 - `NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN` - Mapbox访问令牌
 
+> 运行环境要求 Node.js >= 20（`@google/genai` 的运行时要求）。
+> 生图模型可通过 `GEMINI_IMAGE_MODEL` 配置（默认 `gemini-2.5-flash-image`）；模型退役或账号不可用时，只修改该环境变量并重新部署，不要改代码，也不得回退到已退役的 `*-preview` 模型。
+
 ### 可选变量（邮箱魔法链接登录）
 - `RESEND_API_KEY` - Resend邮件服务API密钥
 - `EMAIL_FROM` - 发件人邮箱地址

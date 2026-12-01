@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { useSession } from "next-auth/react"
 import { useRouter } from "next/navigation"
 import { Camera, Sparkles, Download, ArrowLeft } from "lucide-react"
@@ -11,6 +11,7 @@ import { ImageUpload } from "@/components/ui/image-upload"
 import { MapSelector } from "@/components/ui/map-selector"
 import { UserAvatar } from "@/components/ui/user-avatar"
 import { useTranslation } from "@/hooks/use-translation"
+import { buildDownloadFilename, resolveGeneratedImageId } from "@/lib/utils"
 
 interface Location {
   lat: number
@@ -20,12 +21,25 @@ interface Location {
 }
 
 interface GeneratedImage {
-  id: string
+  id: string | null
   url: string
   prompt: string
   location: Location
   originalImage?: string
   createdAt: Date
+}
+
+async function readErrorMessage(response: Response, fallback: string): Promise<string> {
+  try {
+    const data = await response.json()
+    const message = data?.error?.message
+    if (typeof message === "string" && message.length > 0) {
+      return message
+    }
+  } catch {
+    // 响应不是 JSON 时使用本地化兜底文案
+  }
+  return fallback
 }
 
 export default function CreatePage() {
@@ -38,6 +52,24 @@ export default function CreatePage() {
   const [isGenerating, setIsGenerating] = useState(false)
   const [generatedImage, setGeneratedImage] = useState<GeneratedImage | null>(null)
   const [error, setError] = useState<string>("")
+  const originalUrlRef = useRef<string | null>(null)
+
+  const revokeOriginalImageUrl = () => {
+    if (originalUrlRef.current) {
+      URL.revokeObjectURL(originalUrlRef.current)
+      originalUrlRef.current = null
+    }
+  }
+
+  // 组件卸载时释放原图 object URL
+  useEffect(() => {
+    return () => {
+      if (originalUrlRef.current) {
+        URL.revokeObjectURL(originalUrlRef.current)
+        originalUrlRef.current = null
+      }
+    }
+  }, [])
 
   // 处理认证状态
   useEffect(() => {
@@ -101,30 +133,35 @@ export default function CreatePage() {
         } else if (response.status === 429) {
           throw new Error(t('create.dailyLimitReached'))
         } else if (response.status === 400) {
-          const errorData = await response.json()
-          throw new Error(errorData.error?.message || errorData.error || t('error.invalidImage'))
-        } else if (response.status === 503) {
-          const errorData = await response.json()
-          throw new Error(errorData.error?.message || errorData.error || t('error.serverError'))
+          throw new Error(await readErrorMessage(response, t('error.invalidImage')))
+        } else if (response.status === 502 || response.status === 503) {
+          throw new Error(await readErrorMessage(response, t('error.serverError')))
         } else {
-          // 尝试获取服务器返回的具体错误信息
-          try {
-            const errorData = await response.json()
-            throw new Error(errorData.error?.message || errorData.error || t('error.unknownError'))
-          } catch {
-            throw new Error(t('error.unknownError'))
-          }
+          throw new Error(await readErrorMessage(response, t('error.unknownError')))
         }
       }
 
       const result = await response.json()
-      
+
+      if (typeof result?.imageUrl !== "string" || result.imageUrl.length === 0) {
+        throw new Error(t('error.unknownError'))
+      }
+
+      const id = resolveGeneratedImageId(result)
+      if (id === null) {
+        console.warn('[create] generated image id missing', result)
+      }
+
+      revokeOriginalImageUrl()
+      const originalImageUrl = URL.createObjectURL(selectedImage)
+      originalUrlRef.current = originalImageUrl
+
       setGeneratedImage({
-        id: result.id,
+        id,
         url: result.imageUrl,
-        prompt: result.prompt,
+        prompt: typeof result.prompt === "string" ? result.prompt : "",
         location: selectedLocation,
-        originalImage: URL.createObjectURL(selectedImage),
+        originalImage: originalImageUrl,
         createdAt: new Date(),
       })
 
@@ -139,26 +176,38 @@ export default function CreatePage() {
   const handleDownload = async () => {
     if (!generatedImage) return
 
+    let blobUrl: string | null = null
+    const anchor = document.createElement("a")
+
     try {
       const response = await fetch(generatedImage.url)
+      if (!response.ok) {
+        throw new Error("download failed")
+      }
       const blob = await response.blob()
-      const url = window.URL.createObjectURL(blob)
-      const a = document.createElement("a")
-      a.href = url
-      a.download = `snaphere-${generatedImage.location.name}-${Date.now()}.jpg`
-      document.body.appendChild(a)
-      a.click()
-      window.URL.revokeObjectURL(url)
-      document.body.removeChild(a)
+      blobUrl = window.URL.createObjectURL(blob)
+      anchor.href = blobUrl
+      anchor.download = buildDownloadFilename(generatedImage.location)
+      anchor.style.display = "none"
+      document.body.appendChild(anchor)
+      anchor.click()
     } catch (error) {
       console.error("Download error:", error)
       setError(t('create.downloadFailed'))
+    } finally {
+      if (blobUrl) {
+        window.URL.revokeObjectURL(blobUrl)
+      }
+      if (anchor.parentNode) {
+        anchor.parentNode.removeChild(anchor)
+      }
     }
   }
 
 
 
   const handleCreateNew = () => {
+    revokeOriginalImageUrl()
     setSelectedImage(null)
     setSelectedLocation(null)
     setGeneratedImage(null)
@@ -297,12 +346,7 @@ export default function CreatePage() {
                 {t('create.downloadImage')}
               </Button>
               <Button
-                onClick={() => {
-                  setGeneratedImage(null)
-                  setSelectedImage(null)
-                  setSelectedLocation(null)
-                  setError("")
-                }}
+                onClick={handleCreateNew}
                 variant="outline"
                 size="lg"
                 className="px-8"

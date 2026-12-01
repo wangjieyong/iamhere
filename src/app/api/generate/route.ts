@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { AppError, ErrorCode, createErrorResponse, logError, validators } from "@/lib/error-handler"
-import { generateImage, checkGeminiAvailability, ImageGenerationRequest } from "@/lib/gemini"
+import { generateImage, ImageGenerationRequest } from "@/lib/gemini"
 import { Prisma } from "@prisma/client"
 import { USER_LIMITS } from "@/lib/constants"
 
@@ -21,8 +21,6 @@ interface User {
 
 export async function POST(request: NextRequest) {
   try {
-    console.log('Starting image generation request')
-    
     // 检查用户认证
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {
@@ -31,28 +29,22 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(errorResponse, { status: 401 })
     }
 
-    let user: User | null = null
-
-    console.log('Looking up user by ID:', session.user.id)
     // 获取用户信息 - 使用用户ID而不是email（支持Twitter用户）
-    user = await prisma.user.findUnique({
+    const user: User | null = await prisma.user.findUnique({
       where: { id: session.user.id },
       include: { dailyUsage: true }
     })
 
     if (!user) {
-      console.log('User not found in database:', session.user.id)
       const error = new AppError(ErrorCode.UNAUTHORIZED, 'User not found', 404)
       const errorResponse = createErrorResponse(error, 'zh')
       return NextResponse.json(errorResponse, { status: 404 })
-    } else {
-      console.log('User found:', user.id)
     }
 
     // 检查今日使用次数
     const today = new Date()
     today.setHours(0, 0, 0, 0)
-    
+
     const todayUsage = user.dailyUsage.find(usage => {
       const usageDate = new Date(usage.date)
       usageDate.setHours(0, 0, 0, 0)
@@ -69,16 +61,16 @@ export async function POST(request: NextRequest) {
 
     // 解析请求数据
     const formData = await request.formData()
-    const imageFile = formData.get("image") as File
-    const locationData = formData.get("location") as string
+    const imageFile = formData.get("image")
+    const locationData = formData.get("location")
 
-    if (!imageFile) {
+    if (!(imageFile instanceof File) || imageFile.size === 0) {
       const error = new AppError(ErrorCode.INVALID_IMAGE_FORMAT, 'Image file is required', 400)
       const errorResponse = createErrorResponse(error, 'zh')
       return NextResponse.json(errorResponse, { status: 400 })
     }
 
-    if (!locationData) {
+    if (typeof locationData !== "string" || !locationData.trim()) {
       const error = new AppError(ErrorCode.LOCATION_REQUIRED, 'Location data is required', 400)
       const errorResponse = createErrorResponse(error, 'zh')
       return NextResponse.json(errorResponse, { status: 400 })
@@ -86,41 +78,18 @@ export async function POST(request: NextRequest) {
 
     let location
     try {
-      // 先检查locationData是否为空或无效
-      if (!locationData || typeof locationData !== 'string') {
-        console.log('Invalid location data type:', typeof locationData, locationData)
-        const error = new AppError(ErrorCode.LOCATION_REQUIRED, 'Invalid location data format', 400)
-        const errorResponse = createErrorResponse(error, 'zh')
-        return NextResponse.json(errorResponse, { status: 400 })
-      }
-
-      // 尝试解析JSON，如果失败则提供更详细的错误信息
       location = JSON.parse(locationData)
-      console.log('Parsed location:', location)
-      
-      // 使用验证器验证位置数据
+      // 使用验证器验证位置数据（支持 lat=0 / lng=0）
       validators.validateLocation(location)
-      
     } catch (error) {
-      console.error('Failed to parse location data:', error)
-      console.log('Raw location data:', locationData)
-      
       if (error instanceof AppError) {
         const errorResponse = createErrorResponse(error, 'zh')
         return NextResponse.json(errorResponse, { status: error.statusCode })
       }
-      
+
       const locationError = new AppError(ErrorCode.LOCATION_REQUIRED, 'Invalid location data format', 400)
       const errorResponse = createErrorResponse(locationError, 'zh')
       return NextResponse.json(errorResponse, { status: 400 })
-    }
-
-    // 检查Gemini API可用性
-    const geminiAvailable = await checkGeminiAvailability()
-    if (!geminiAvailable) {
-      const error = new AppError(ErrorCode.AI_SERVICE_ERROR, 'AI service temporarily unavailable', 503)
-      const errorResponse = createErrorResponse(error, 'zh')
-      return NextResponse.json(errorResponse, { status: 503 })
     }
 
     // 将文件转换为base64
@@ -134,107 +103,101 @@ export async function POST(request: NextRequest) {
     // 准备图像生成请求
     const imageRequest: ImageGenerationRequest = {
       inputImage: base64Image,
-      inputImageMimeType: imageFile.type,
+      inputImageMimeType: imageFile.type || undefined,
       prompt: basePrompt,
       location: location.address
     }
 
-    // 使用Gemini API生成图像
-    let generatedImageUrl: string
-    let finalPrompt: string
-
-    console.log('Using Gemini API to generate image')
+    // 全链路唯一一次模型调用；失败关闭，不回退假图、不入库、不扣额。
     const result = await generateImage(imageRequest)
-    
-    if (result.success && result.imageData) {
-      // 将base64图像数据转换为data URL
-      generatedImageUrl = `data:image/png;base64,${result.imageData}`
-      finalPrompt = basePrompt
-      console.log('Image generated successfully with Gemini API')
-    } else {
-      console.error('Gemini API failed:', result.error)
-      // 如果API调用失败，回退到模拟模式
-      generatedImageUrl = `https://picsum.photos/800/800?random=${Date.now()}`
-      finalPrompt = `图像生成失败，使用备用图片。错误：${result.error}`
+
+    if (!result.success || !result.imageData) {
+      logError(new Error(result.error || 'Image generation failed'), {
+        endpoint: '/api/generate',
+        userId: user.id,
+        operation: 'image_generation',
+        errorKind: result.errorKind,
+      })
+
+      const status = result.errorKind === 'configuration' ? 503 : 502
+      const error = new AppError(
+        ErrorCode.AI_SERVICE_ERROR,
+        result.error || 'AI image generation failed',
+        status
+      )
+      const errorResponse = createErrorResponse(error, 'zh')
+      return NextResponse.json(errorResponse, { status })
     }
 
-    // 保存生成记录到数据库
-    let generatedImage = null
-    if (user) {
-      try {
-        console.log('Starting database transaction for user:', user.id)
-        // 使用事务确保数据一致性
-        const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-          console.log('Creating generated image record...')
-          // 创建生成记录
-          const newImage = await tx.generatedImage.create({
-            data: {
-              userId: user!.id,
-              imageUrl: generatedImageUrl,
-              prompt: finalPrompt,
-              location: location.address,
-              locationLat: location.lat,
-              locationLng: location.lng,
-            }
-          })
+    const mimeType = result.mimeType || 'image/png'
+    const imageUrl = `data:${mimeType};base64,${result.imageData}`
 
-          console.log('Generated image created, now updating daily usage...')
-          // 更新或创建今日使用记录
-          await tx.dailyUsage.upsert({
-            where: {
-              userId_date: {
-                userId: user!.id,
-                date: today
-              }
-            },
-            update: {
-              count: {
-                increment: 1
-              }
-            },
-            create: {
-              userId: user!.id,
-              date: today,
-              count: 1
-            }
-          })
-
-          console.log('Daily usage updated successfully')
-          return newImage
+    // 保存生成记录到数据库（与每日额度更新同一事务）
+    let generatedImage
+    try {
+      generatedImage = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+        const newImage = await tx.generatedImage.create({
+          data: {
+            userId: user.id,
+            imageUrl,
+            prompt: basePrompt,
+            location: location.address,
+            locationLat: location.lat,
+            locationLng: location.lng,
+          }
         })
 
-        generatedImage = result
-        console.log('Database transaction completed successfully')
-      } catch (dbError) {
-        console.error('Database transaction failed:', dbError)
-        // 即使数据库操作失败，我们仍然返回生成的图像
-        // 但会在日志中记录错误
-        logError(dbError as Error, { 
-          endpoint: '/api/generate',
-          userId: user.id,
-          operation: 'database_save'
+        await tx.dailyUsage.upsert({
+          where: {
+            userId_date: {
+              userId: user.id,
+              date: today
+            }
+          },
+          update: {
+            count: {
+              increment: 1
+            }
+          },
+          create: {
+            userId: user.id,
+            date: today,
+            count: 1
+          }
         })
-      }
+
+        return newImage
+      })
+    } catch (dbError) {
+      logError(dbError as Error, {
+        endpoint: '/api/generate',
+        userId: user.id,
+        operation: 'database_save'
+      })
+
+      const error = new AppError(ErrorCode.DATABASE_ERROR, 'Failed to save generated image', 503)
+      const errorResponse = createErrorResponse(error, 'zh')
+      return NextResponse.json(errorResponse, { status: 503 })
     }
 
-    // 返回成功响应
+    // 返回成功响应：顶层 id 与 generatedImage.id 一致，兼容旧调用方。
     return NextResponse.json({
       success: true,
-      imageUrl: generatedImageUrl,
-      prompt: finalPrompt,
-      remainingUsage: USER_LIMITS.DAILY_GENERATION_LIMIT - (todayUsage?.count || 0) - 1,
+      id: generatedImage?.id ?? null,
+      imageUrl,
+      prompt: basePrompt,
+      remainingUsage: Math.max(
+        0,
+        USER_LIMITS.DAILY_GENERATION_LIMIT - (currentUsageCount + 1)
+      ),
       generatedImage
     })
 
   } catch (error) {
     console.error("Generation API error:", error)
-    console.error("Error stack:", error instanceof Error ? error.stack : 'No stack trace')
-    console.error("Error message:", error instanceof Error ? error.message : String(error))
-    console.error("Error type:", typeof error)
-    console.error("Error constructor:", error?.constructor?.name)
-    
+
     // 使用统一错误处理机制
-    logError(error as Error, { 
+    logError(error as Error, {
       endpoint: '/api/generate'
     })
 
@@ -250,14 +213,14 @@ export async function POST(request: NextRequest) {
         const errorResponse = createErrorResponse(dbError, 'zh')
         return NextResponse.json(errorResponse, { status: 503 })
       }
-      
+
       if (error.message.includes('FormData') || error.message.includes('File')) {
         const fileError = new AppError(ErrorCode.INVALID_IMAGE_FORMAT, error.message, 400)
         const errorResponse = createErrorResponse(fileError, 'zh')
         return NextResponse.json(errorResponse, { status: 400 })
       }
     }
-    
+
     // 默认服务器错误
     const defaultError = new AppError(ErrorCode.INTERNAL_SERVER_ERROR, 'Unexpected error', 500)
     const errorResponse = createErrorResponse(defaultError, 'zh')
