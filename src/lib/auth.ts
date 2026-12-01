@@ -1,3 +1,4 @@
+import type { Provider } from "next-auth/providers/index"
 import { PrismaAdapter } from "@next-auth/prisma-adapter"
 import GoogleProvider from "next-auth/providers/google"
 import TwitterProvider from "next-auth/providers/twitter"
@@ -32,23 +33,41 @@ if (process.env.NODE_ENV === 'development') {
   }
 }
 
-export const authOptions = {
-  adapter: PrismaAdapter(prisma),
-  trustHost: true, // 信任Vercel的主机配置
-  providers: [
+export function isTwitterAuthEnabled(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  return (
+    env.ENABLE_TWITTER_AUTH === "true" &&
+    Boolean(env.TWITTER_CLIENT_ID?.trim()) &&
+    Boolean(env.TWITTER_CLIENT_SECRET?.trim())
+  )
+}
+
+export function buildAuthProviders(
+  env: NodeJS.ProcessEnv = process.env
+): Provider[] {
+  const providers: Provider[] = [
     GoogleProvider({
-      clientId: process.env.GOOGLE_CLIENT_ID!,
-      clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
+      clientId: env.GOOGLE_CLIENT_ID!,
+      clientSecret: env.GOOGLE_CLIENT_SECRET!,
     }),
-    TwitterProvider({
-      clientId: process.env.TWITTER_CLIENT_ID!,
-      clientSecret: process.env.TWITTER_CLIENT_SECRET!,
-      version: "2.0",
-    }),
+  ]
+
+  if (isTwitterAuthEnabled(env)) {
+    providers.push(
+      TwitterProvider({
+        clientId: env.TWITTER_CLIENT_ID!.trim(),
+        clientSecret: env.TWITTER_CLIENT_SECRET!.trim(),
+        version: "2.0",
+      })
+    )
+  }
+
+  providers.push(
     EmailProvider({
       server: "", // 不使用 SMTP，使用自定义发送函数
-      from: process.env.EMAIL_FROM || "noreply@snapthere.app",
-      sendVerificationRequest: async ({ identifier: email, url, provider }) => {
+      from: env.EMAIL_FROM || "noreply@snapthere.app",
+      sendVerificationRequest: async ({ identifier: email, url }) => {
         try {
           // 检测用户语言偏好（可以从数据库或请求头获取）
           // 这里暂时使用默认英文，后续可以根据用户设置调整
@@ -71,8 +90,16 @@ export const authOptions = {
           throw error;
         }
       },
-    }),
-  ],
+    })
+  )
+
+  return providers
+}
+
+export const authOptions = {
+  adapter: PrismaAdapter(prisma),
+  trustHost: true, // 信任Vercel的主机配置
+  providers: buildAuthProviders(),
   session: { strategy: "jwt" as const },
   callbacks: {
     async signIn({ user, account, profile }: any) {

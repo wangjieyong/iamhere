@@ -1,21 +1,57 @@
 "use client"
 
 import { signIn, getSession } from "next-auth/react"
-import { useRouter } from "next/navigation"
-import { useEffect, useState } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
+import { Suspense, useEffect, useState, type FormEvent } from "react"
 import { Button } from "@/components/ui/button"
-import { Camera, Mail } from "lucide-react"
+import { AlertCircle, Camera, Mail } from "lucide-react"
 import Link from "next/link"
 import { useTranslation } from "@/hooks/use-translation"
 
-export default function SignIn() {
+const AUTH_ERROR_KEY_MAP: Record<string, string> = {
+  OAuthSignin: "auth.error.oauthSignin",
+  OAuthCallback: "auth.error.oauthCallback",
+  OAuthCreateAccount: "auth.error.oauthCreateAccount",
+  EmailCreateAccount: "auth.error.emailCreateAccount",
+  Callback: "auth.error.callback",
+  OAuthAccountNotLinked: "auth.error.oauthAccountNotLinked",
+  EmailSignin: "auth.error.emailSignin",
+  CredentialsSignin: "auth.error.credentialsSignin",
+  SessionRequired: "auth.error.sessionRequired",
+  AccessDenied: "auth.error.accessDenied",
+  Verification: "auth.error.verification",
+  Configuration: "auth.error.configuration",
+  Signin: "auth.error.default",
+  Default: "auth.error.default",
+}
+
+function getAuthErrorKey(errorCode: string): string {
+  return Object.prototype.hasOwnProperty.call(AUTH_ERROR_KEY_MAP, errorCode)
+    ? AUTH_ERROR_KEY_MAP[errorCode]
+    : "auth.error.default"
+}
+
+function SignInContent() {
   const router = useRouter()
+  const searchParams = useSearchParams()
   const [isLoading, setIsLoading] = useState(false)
   const [isTwitterLoading, setIsTwitterLoading] = useState(false)
   const [isEmailLoading, setIsEmailLoading] = useState(false)
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState("")
   const [emailSent, setEmailSent] = useState(false)
+  const [actionErrorCode, setActionErrorCode] = useState<string | null>(null)
+  const [dismissedUrlError, setDismissedUrlError] = useState(false)
   const { t } = useTranslation()
+
+  const isTwitterAuthEnabled =
+    process.env.NEXT_PUBLIC_ENABLE_TWITTER_AUTH === "true"
+
+  const rawUrlError = searchParams?.get("error")
+  const urlError = rawUrlError?.trim() ? rawUrlError.trim() : null
+
+  useEffect(() => {
+    setDismissedUrlError(false)
+  }, [urlError])
 
   useEffect(() => {
     // Check if user is already signed in
@@ -26,7 +62,15 @@ export default function SignIn() {
     })
   }, [router])
 
+  const activeErrorCode =
+    actionErrorCode ?? (!dismissedUrlError ? urlError : null)
+  const errorMessage = activeErrorCode
+    ? t(getAuthErrorKey(activeErrorCode))
+    : null
+
   const handleGoogleSignIn = async () => {
+    setActionErrorCode(null)
+    setDismissedUrlError(true)
     setIsLoading(true)
     try {
       await signIn("google", {
@@ -35,12 +79,15 @@ export default function SignIn() {
       })
     } catch (error) {
       console.error("Sign in error:", error)
+      setActionErrorCode("OAuthSignin")
     } finally {
       setIsLoading(false)
     }
   }
 
   const handleTwitterSignIn = async () => {
+    setActionErrorCode(null)
+    setDismissedUrlError(true)
     setIsTwitterLoading(true)
     try {
       await signIn("twitter", {
@@ -49,15 +96,18 @@ export default function SignIn() {
       })
     } catch (error) {
       console.error("Twitter sign in error:", error)
+      setActionErrorCode("OAuthSignin")
     } finally {
       setIsTwitterLoading(false)
     }
   }
 
-  const handleEmailSignIn = async (e: React.FormEvent) => {
+  const handleEmailSignIn = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     if (!email.trim()) return
 
+    setActionErrorCode(null)
+    setDismissedUrlError(true)
     setIsEmailLoading(true)
     try {
       const result = await signIn("email", {
@@ -65,14 +115,16 @@ export default function SignIn() {
         callbackUrl: "/create",
         redirect: false,
       })
-      
-      if (result?.ok) {
+
+      if (result?.ok && !result?.error) {
         setEmailSent(true)
       } else {
         console.error("Email sign in error:", result?.error)
+        setActionErrorCode(result?.error?.trim() || "EmailSignin")
       }
     } catch (error) {
       console.error("Email sign in error:", error)
+      setActionErrorCode("EmailSignin")
     } finally {
       setIsEmailLoading(false)
     }
@@ -93,6 +145,20 @@ export default function SignIn() {
             {t('auth.signInDescription')}
           </p>
         </div>
+
+        {/* Auth Error Banner */}
+        {errorMessage && (
+          <div
+            role="alert"
+            className="flex items-start space-x-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+          >
+            <AlertCircle
+              className="mt-0.5 h-5 w-5 shrink-0 text-red-600"
+              aria-hidden="true"
+            />
+            <span>{errorMessage}</span>
+          </div>
+        )}
 
         {/* OAuth Sign In Buttons */}
         <div className="space-y-4">
@@ -132,26 +198,28 @@ export default function SignIn() {
             )}
           </Button>
 
-          {/* Twitter Sign In */}
-          <Button
-            onClick={handleTwitterSignIn}
-            disabled={isTwitterLoading}
-            className="w-full h-12 text-base bg-[#1DA1F2] hover:bg-[#1A91DA] text-white border-0"
-          >
-            {isTwitterLoading ? (
-              <div className="flex items-center space-x-2">
-                <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                <span>{t('auth.signingIn')}</span>
-              </div>
-            ) : (
-              <div className="flex items-center space-x-3">
-                <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M23.953 4.57a10 10 0 01-2.825.775 4.958 4.958 0 002.163-2.723c-.951.555-2.005.959-3.127 1.184a4.92 4.92 0 00-8.384 4.482C7.69 8.095 4.067 6.13 1.64 3.162a4.822 4.822 0 00-.666 2.475c0 1.71.87 3.213 2.188 4.096a4.904 4.904 0 01-2.228-.616v.06a4.923 4.923 0 003.946 4.827 4.996 4.996 0 01-2.212.085 4.936 4.936 0 004.604 3.417 9.867 9.867 0 01-6.102 2.105c-.39 0-.779-.023-1.17-.067a13.995 13.995 0 007.557 2.209c9.053 0 13.998-7.496 13.998-13.985 0-.21 0-.42-.015-.63A9.935 9.935 0 0024 4.59z"/>
-                </svg>
-                <span>{t('auth.signInWithTwitter')}</span>
-              </div>
-            )}
-          </Button>
+          {/* Twitter Sign In (opt-in via NEXT_PUBLIC_ENABLE_TWITTER_AUTH="true") */}
+          {isTwitterAuthEnabled && (
+            <Button
+              onClick={handleTwitterSignIn}
+              disabled={isTwitterLoading}
+              className="w-full h-12 text-base bg-[#1DA1F2] hover:bg-[#1A91DA] text-white border-0"
+            >
+              {isTwitterLoading ? (
+                <div className="flex items-center space-x-2">
+                  <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                  <span>{t('auth.signingIn')}</span>
+                </div>
+              ) : (
+                <div className="flex items-center space-x-3">
+                  <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M23.953 4.57a10 10 0 01-2.825.775 4.958 4.958 0 002.163-2.723c-.951.555-2.005.959-3.127 1.184a4.92 4.92 0 00-8.384 4.482C7.69 8.095 4.067 6.13 1.64 3.162a4.822 4.822 0 00-.666 2.475c0 1.71.87 3.213 2.188 4.096a4.904 4.904 0 01-2.228-.616v.06a4.923 4.923 0 003.946 4.827 4.996 4.996 0 01-2.212.085 4.936 4.936 0 004.604 3.417 9.867 9.867 0 01-6.102 2.105c-.39 0-.779-.023-1.17-.067a13.995 13.995 0 007.557 2.209c9.053 0 13.998-7.496 13.998-13.985 0-.21 0-.42-.015-.63A9.935 9.935 0 0024 4.59z"/>
+                  </svg>
+                  <span>{t('auth.signInWithTwitter')}</span>
+                </div>
+              )}
+            </Button>
+          )}
         </div>
 
         {/* Divider */}
@@ -214,7 +282,8 @@ export default function SignIn() {
             <Button
               onClick={() => {
                 setEmailSent(false)
-                setEmail('')
+                setEmail("")
+                setActionErrorCode(null)
               }}
               variant="outline"
               className="text-sm"
@@ -249,5 +318,23 @@ export default function SignIn() {
         </div>
       </div>
     </div>
+  )
+}
+
+function SignInFallback() {
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center p-4">
+      <div className="max-w-md w-full bg-white rounded-xl shadow-lg p-8 flex justify-center py-16">
+        <div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+      </div>
+    </div>
+  )
+}
+
+export default function SignIn() {
+  return (
+    <Suspense fallback={<SignInFallback />}>
+      <SignInContent />
+    </Suspense>
   )
 }
