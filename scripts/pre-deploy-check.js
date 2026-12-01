@@ -42,7 +42,7 @@ const requiredDeps = [
   'next-auth',
   '@prisma/client',
   'prisma',
-  '@google/generative-ai'
+  '@google/genai'
 ];
 
 let missingDeps = [];

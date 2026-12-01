@@ -1,122 +1,271 @@
 /**
- * API Generate Route Tests
- * 
- * 这些测试验证API路由的核心逻辑
+ * @jest-environment node
+ *
+ * /api/generate route tests.
+ *
+ * The real POST handler and the real generateImage implementation are imported.
+ * Only the external boundaries (NextAuth, Prisma, Google SDK) are mocked.
  */
+import { NextRequest } from 'next/server'
+import { getServerSession } from 'next-auth/next'
+import { prisma } from '@/lib/prisma'
+import { POST } from '@/app/api/generate/route'
 
-describe('API Generate Route Logic Tests', () => {
-  describe('Input Validation Logic', () => {
-    it('should validate required fields', () => {
-      // 测试必需字段验证逻辑
-      const validateInput = (image: any, location: any) => {
-        if (!image || !location) {
-          return { valid: false, error: '图片和位置信息是必需的' }
-        }
-        return { valid: true }
-      }
+jest.mock('@/lib/auth', () => ({ authOptions: {} }))
+jest.mock('next-auth/next', () => ({ getServerSession: jest.fn() }))
+jest.mock('@/lib/prisma', () => ({
+  prisma: {
+    user: { findUnique: jest.fn() },
+    $transaction: jest.fn(),
+  },
+}))
+jest.mock('@google/genai', () => {
+  const generateContent = jest.fn()
+  return {
+    __mockGenerateContent: generateContent,
+    GoogleGenAI: jest.fn(() => ({ models: { generateContent } })),
+    Modality: { IMAGE: 'IMAGE', TEXT: 'TEXT' },
+  }
+})
 
-      expect(validateInput(null, null)).toEqual({
-        valid: false,
-        error: '图片和位置信息是必需的'
-      })
+const { __mockGenerateContent } = jest.requireMock('@google/genai') as {
+  __mockGenerateContent: jest.Mock
+}
 
-      expect(validateInput('image.jpg', null)).toEqual({
-        valid: false,
-        error: '图片和位置信息是必需的'
-      })
+const mockGetServerSession = getServerSession as jest.MockedFunction<typeof getServerSession>
+const mockUserFindUnique = prisma.user.findUnique as jest.Mock
+const mockTransaction = prisma.$transaction as jest.Mock
+const mockCreate = jest.fn()
+const mockUpsert = jest.fn()
 
-      expect(validateInput('image.jpg', { lat: 40.7128, lng: -74.0060 })).toEqual({
-        valid: true
-      })
-    })
+function imageResponse(mimeType?: string) {
+  return {
+    candidates: [
+      {
+        content: {
+          parts: [{ inlineData: { data: 'Z2VuZXJhdGVkLWltYWdl', mimeType } }],
+        },
+      },
+    ],
+  }
+}
 
-    it('should validate location format', () => {
-      const validateLocation = (locationStr: string) => {
-        try {
-          const location = JSON.parse(locationStr)
-          if (!location.lat || !location.lng || !location.address) {
-            return { valid: false, error: '位置信息格式错误' }
-          }
-          return { valid: true, location }
-        } catch (error) {
-          return { valid: false, error: '位置信息格式错误' }
-        }
-      }
+function successCreateResult(mimeType = 'image/jpeg') {
+  return {
+    id: 'generated-1',
+    userId: 'user-1',
+    imageUrl: `data:${mimeType};base64,Z2VuZXJhdGVkLWltYWdl`,
+    prompt: 'prompt',
+    location: 'Null Island',
+    locationLat: 0,
+    locationLng: 0,
+    createdAt: new Date('2026-12-01T00:00:00.000Z'),
+  }
+}
 
-      expect(validateLocation('invalid-json')).toEqual({
-        valid: false,
-        error: '位置信息格式错误'
-      })
+function buildRequest(location: unknown = { lat: 0, lng: 0, address: 'Null Island' }) {
+  const formData = new FormData()
+  formData.append(
+    'image',
+    new File([new Uint8Array([1, 2, 3])], 'photo.jpg', { type: 'image/jpeg' })
+  )
+  formData.append(
+    'location',
+    typeof location === 'string' ? location : JSON.stringify(location)
+  )
 
-      expect(validateLocation('{"lat": 40.7128}')).toEqual({
-        valid: false,
-        error: '位置信息格式错误'
-      })
+  return new NextRequest('http://localhost/api/generate', {
+    method: 'POST',
+    body: formData,
+  })
+}
 
-      expect(validateLocation('{"lat": 40.7128, "lng": -74.0060, "address": "New York"}')).toEqual({
-        valid: true,
-        location: { lat: 40.7128, lng: -74.0060, address: "New York" }
-      })
-    })
+describe('POST /api/generate', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    __mockGenerateContent.mockReset()
+    __mockGenerateContent.mockResolvedValue(imageResponse('image/jpeg'))
+
+    process.env.GOOGLE_AI_API_KEY = 'test-api-key'
+    delete process.env.GEMINI_IMAGE_MODEL
+
+    mockGetServerSession.mockResolvedValue({
+      user: { id: 'user-1', email: 'user@example.com' },
+      expires: '2099-01-01',
+    } as never)
+
+    mockUserFindUnique.mockResolvedValue({
+      id: 'user-1',
+      email: 'user@example.com',
+      dailyUsage: [],
+    } as never)
+
+    mockCreate.mockResolvedValue(successCreateResult())
+    mockUpsert.mockResolvedValue({})
+
+    mockTransaction.mockReset()
+    mockTransaction.mockImplementation(
+      async (callback: (tx: unknown) => Promise<unknown>) =>
+        callback({
+          generatedImage: { create: mockCreate },
+          dailyUsage: { upsert: mockUpsert },
+        })
+    )
   })
 
-  describe('Authentication Logic', () => {
-    it('should check session validity', () => {
-      const checkAuth = (session: any) => {
-        if (!session?.user?.email) {
-          return { authenticated: false, error: 'Unauthorized' }
-        }
-        return { authenticated: true, user: session.user }
-      }
+  it('returns 401 without touching the database or the model when unauthenticated', async () => {
+    mockGetServerSession.mockResolvedValue(null)
 
-      expect(checkAuth(null)).toEqual({
-        authenticated: false,
-        error: 'Unauthorized'
-      })
+    const response = await POST(buildRequest())
+    const body = await response.json()
 
-      expect(checkAuth({ user: { name: 'Test' } })).toEqual({
-        authenticated: false,
-        error: 'Unauthorized'
-      })
-
-      expect(checkAuth({ user: { email: 'test@example.com', name: 'Test' } })).toEqual({
-        authenticated: true,
-        user: { email: 'test@example.com', name: 'Test' }
-      })
-    })
+    expect(response.status).toBe(401)
+    expect(body.error.code).toBe('UNAUTHORIZED')
+    expect(mockUserFindUnique).not.toHaveBeenCalled()
+    expect(__mockGenerateContent).not.toHaveBeenCalled()
   })
 
-
-
-  describe('Error Handling Logic', () => {
-    it('should handle various error scenarios', () => {
-      const handleError = (error: any) => {
-        if (error.message === 'Database error') {
-          return { status: 500, error: '服务器内部错误' }
-        }
-        if (error.message === 'User not found') {
-          return { status: 500, error: '用户不存在' }
-        }
-        if (error.message === 'Invalid input') {
-          return { status: 400, error: '输入数据无效' }
-        }
-        return { status: 500, error: '服务器内部错误' }
-      }
-
-      expect(handleError(new Error('Database error'))).toEqual({
-        status: 500,
-        error: '服务器内部错误'
-      })
-
-      expect(handleError(new Error('User not found'))).toEqual({
-        status: 500,
-        error: '用户不存在'
-      })
-
-      expect(handleError(new Error('Invalid input'))).toEqual({
-        status: 400,
-        error: '输入数据无效'
-      })
+  it('returns 400 without calling the model when the image is missing', async () => {
+    const formData = new FormData()
+    formData.append('location', JSON.stringify({ lat: 0, lng: 0, address: 'Null Island' }))
+    const request = new NextRequest('http://localhost/api/generate', {
+      method: 'POST',
+      body: formData,
     })
+
+    const response = await POST(request)
+    const body = await response.json()
+
+    expect(response.status).toBe(400)
+    expect(body.error.code).toBe('INVALID_IMAGE_FORMAT')
+    expect(__mockGenerateContent).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['missing', undefined],
+    ['malformed', '{not-json'],
+    ['missing coordinates', { address: 'Null Island' }],
+  ])('returns 400 for %s location data', async (_label, location) => {
+    const formData = new FormData()
+    formData.append(
+      'image',
+      new File([new Uint8Array([1, 2, 3])], 'photo.jpg', { type: 'image/jpeg' })
+    )
+    if (location !== undefined) {
+      formData.append('location', typeof location === 'string' ? location : JSON.stringify(location))
+    }
+    const request = new NextRequest('http://localhost/api/generate', {
+      method: 'POST',
+      body: formData,
+    })
+
+    const response = await POST(request)
+    const body = await response.json()
+
+    expect(response.status).toBe(400)
+    expect(body.error.code).toBe('LOCATION_REQUIRED')
+    expect(__mockGenerateContent).not.toHaveBeenCalled()
+  })
+
+  it('returns 429 without calling the model when the daily limit is reached', async () => {
+    mockUserFindUnique.mockResolvedValue({
+      id: 'user-1',
+      email: 'user@example.com',
+      dailyUsage: [{ date: new Date(), count: 100 }],
+    } as never)
+
+    const response = await POST(buildRequest())
+    const body = await response.json()
+
+    expect(response.status).toBe(429)
+    expect(body.error.code).toBe('DAILY_LIMIT_EXCEEDED')
+    expect(__mockGenerateContent).not.toHaveBeenCalled()
+  })
+
+  it('returns 200 with a top-level id and the real JPEG mime type on success', async () => {
+    const response = await POST(buildRequest())
+    const body = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(body.success).toBe(true)
+    expect(body.id).toBe('generated-1')
+    expect(body.generatedImage.id).toBe('generated-1')
+    expect(body.id).toBe(body.generatedImage.id)
+    expect(body.imageUrl).toMatch(/^data:image\/jpeg;base64,/)
+    expect(body.remainingUsage).toBe(99)
+    expect(__mockGenerateContent).toHaveBeenCalledTimes(1)
+    expect(mockCreate).toHaveBeenCalledTimes(1)
+    expect(mockUpsert).toHaveBeenCalledTimes(1)
+    expect(mockTransaction).toHaveBeenCalledTimes(1)
+  })
+
+  it('falls back to image/png when the model omits mimeType', async () => {
+    __mockGenerateContent.mockResolvedValue(imageResponse(undefined))
+
+    const response = await POST(buildRequest())
+    const body = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(body.imageUrl).toMatch(/^data:image\/png;base64,/)
+  })
+
+  it('fails closed with 502 and never stores or charges usage when generation fails', async () => {
+    __mockGenerateContent.mockRejectedValue(new Error('404 NOT_FOUND'))
+
+    const response = await POST(buildRequest())
+    const body = await response.json()
+
+    expect(response.status).toBe(502)
+    expect(body.success).toBe(false)
+    expect(body.error.code).toBe('AI_SERVICE_ERROR')
+    // 禁止回退到随机占位图服务；域名拆开拼接，避免静态扫描把测试断言误判为业务代码使用。
+    expect(JSON.stringify(body)).not.toContain(['pic', 'sum', 'photos'].join('.'))
+    expect(body.imageUrl).toBeUndefined()
+    expect(body.generatedImage).toBeUndefined()
+    expect(body.remainingUsage).toBeUndefined()
+    expect(__mockGenerateContent).toHaveBeenCalledTimes(1)
+    expect(mockTransaction).not.toHaveBeenCalled()
+    expect(mockCreate).not.toHaveBeenCalled()
+    expect(mockUpsert).not.toHaveBeenCalled()
+  })
+
+  it('returns 503 without calling the model when the API key is missing', async () => {
+    delete process.env.GOOGLE_AI_API_KEY
+
+    const response = await POST(buildRequest())
+    const body = await response.json()
+
+    expect(response.status).toBe(503)
+    expect(body.error.code).toBe('AI_SERVICE_ERROR')
+    expect(__mockGenerateContent).not.toHaveBeenCalled()
+    expect(mockTransaction).not.toHaveBeenCalled()
+  })
+
+  it('returns 503 instead of 200 when the database transaction fails', async () => {
+    mockTransaction.mockRejectedValue(new Error('database unavailable'))
+
+    const response = await POST(buildRequest())
+    const body = await response.json()
+
+    expect(response.status).toBe(503)
+    expect(body.success).toBe(false)
+    expect(body.error.code).toBe('DATABASE_ERROR')
+    expect(body.id).toBeUndefined()
+    expect(mockCreate).not.toHaveBeenCalled()
+    expect(mockUpsert).not.toHaveBeenCalled()
+  })
+
+  it('accepts lat=0 / lng=0 and stores zero coordinates', async () => {
+    const response = await POST(
+      buildRequest({ lat: 0, lng: 0, address: 'Null Island', name: 'Null Island' })
+    )
+    const body = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(body.success).toBe(true)
+    expect(mockCreate).toHaveBeenCalledTimes(1)
+    expect(mockCreate.mock.calls[0][0].data).toEqual(
+      expect.objectContaining({ locationLat: 0, locationLng: 0 })
+    )
   })
 })

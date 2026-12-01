@@ -176,13 +176,30 @@ export const validators = {
   },
 
   // 验证地理位置
-  validateLocation(location: { lat?: number; lng?: number; address?: string }): void {
-    if (!location.lat || !location.lng || !location.address) {
+  // 注意：使用严格数值判断，0 是合法经纬度（赤道 / 本初子午线）。
+  validateLocation(location: unknown): void {
+    if (!location || typeof location !== 'object' || Array.isArray(location)) {
       throw new AppError(ErrorCode.LOCATION_REQUIRED, 'Location is required', 400)
     }
 
-    if (Math.abs(location.lat) > 90 || Math.abs(location.lng) > 180) {
+    const { lat, lng, address, name } = location as Record<string, unknown>
+
+    const isValidCoordinate = (value: unknown, min: number, max: number): boolean =>
+      typeof value === 'number' &&
+      Number.isFinite(value) &&
+      value >= min &&
+      value <= max
+
+    if (!isValidCoordinate(lat, -90, 90) || !isValidCoordinate(lng, -180, 180)) {
       throw new AppError(ErrorCode.LOCATION_REQUIRED, 'Invalid coordinates', 400)
+    }
+
+    if (typeof address !== 'string' || address.trim().length === 0) {
+      throw new AppError(ErrorCode.LOCATION_REQUIRED, 'Location address is required', 400)
+    }
+
+    if (name !== undefined && typeof name !== 'string') {
+      throw new AppError(ErrorCode.LOCATION_REQUIRED, 'Invalid location name', 400)
     }
   },
 

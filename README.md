@@ -15,7 +15,7 @@ SnapHere 是一个创新的Web应用，让用户通过AI技术生成与特定地
 
 ### 环境要求
 
-- Node.js 18+
+- Node.js 20+
 - npm 或 yarn
 - PostgreSQL 数据库（生产环境）
 
@@ -73,6 +73,7 @@ npm run dev
 | `GOOGLE_CLIENT_ID` | Google OAuth客户端ID | [Google Cloud Console](https://console.cloud.google.com/) |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth客户端密钥 | Google Cloud Console |
 | `GOOGLE_AI_API_KEY` | Google AI API密钥 | [Google AI Studio](https://aistudio.google.com/) |
+| `GEMINI_IMAGE_MODEL` | 生图模型（可选，默认 `gemini-2.5-flash-image`） | 模型退役时只改此变量并重新部署，无需改代码 |
 | `NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN` | Mapbox访问令牌 | [Mapbox](https://www.mapbox.com/) |
 
 ### 可选配置（云存储）
