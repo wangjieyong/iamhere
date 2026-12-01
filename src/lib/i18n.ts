@@ -238,6 +238,25 @@ const translations: Translations = {
     'auth.and': '和',
     'auth.privacyPolicy': '隐私政策',
     'auth.backToHome': '返回首页',
+
+    // 登录错误页
+    'auth.error.title': '登录失败',
+    'auth.error.codeLabel': '错误代码',
+    'auth.error.retry': '重新登录',
+    'auth.error.backHome': '返回首页',
+    'auth.error.helpPrefix': '如果问题持续存在，请',
+    'auth.error.contact': '联系我们',
+    'auth.error.configuration': '服务器配置错误，请联系管理员',
+    'auth.error.accessDenied': '访问被拒绝，您可能没有权限访问此应用',
+    'auth.error.verification': '验证失败，请重试',
+    'auth.error.callback': 'OAuth 回调错误，请检查应用配置',
+    'auth.error.oauthSignin': 'OAuth 登录错误，请重试',
+    'auth.error.oauthCallback': 'OAuth 回调处理失败',
+    'auth.error.oauthCreateAccount': '创建 OAuth 账户失败',
+    'auth.error.emailCreateAccount': '创建邮箱账户失败',
+    'auth.error.signin': '登录失败，请重试',
+    'auth.error.sessionRequired': '需要登录才能访问此页面',
+    'auth.error.unknown': '登录过程中发生未知错误，请重试',
     
     // 语言
     'language.chinese': '中文',
@@ -485,6 +504,25 @@ const translations: Translations = {
     'auth.and': 'and',
     'auth.privacyPolicy': 'Privacy Policy',
     'auth.backToHome': 'Back to Home',
+
+    // Auth error page
+    'auth.error.title': 'Sign-in failed',
+    'auth.error.codeLabel': 'Error code',
+    'auth.error.retry': 'Try again',
+    'auth.error.backHome': 'Back to Home',
+    'auth.error.helpPrefix': 'If the problem persists, please',
+    'auth.error.contact': 'contact us',
+    'auth.error.configuration': 'Server configuration error. Please contact the administrator.',
+    'auth.error.accessDenied': 'Access denied. You may not have permission to access this app.',
+    'auth.error.verification': 'Verification failed. Please try again.',
+    'auth.error.callback': 'OAuth callback error. Please check the app configuration.',
+    'auth.error.oauthSignin': 'OAuth sign-in error. Please try again.',
+    'auth.error.oauthCallback': 'Failed to process the OAuth callback.',
+    'auth.error.oauthCreateAccount': 'Failed to create an OAuth account.',
+    'auth.error.emailCreateAccount': 'Failed to create an email account.',
+    'auth.error.signin': 'Sign-in failed. Please try again.',
+    'auth.error.sessionRequired': 'You need to sign in to access this page.',
+    'auth.error.unknown': 'An unknown error occurred during sign-in. Please try again.',
     
     // Common actions
     'common.generate': 'Generate',

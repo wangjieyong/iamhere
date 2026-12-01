@@ -6,27 +6,10 @@ import { UserAvatar } from "@/components/ui/user-avatar";
 import { LanguageSwitcher } from "@/components/ui/language-switcher";
 import { Camera, MapPin, Sparkles, Globe, Users, Zap } from "lucide-react";
 import { useTranslation } from '@/hooks/use-translation';
-import { useState, useEffect } from 'react';
 
 export default function Home() {
-  const { t, isHydrated } = useTranslation();
-  const [mounted, setMounted] = useState(false);
+  const { t } = useTranslation();
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  // 在水合完成之前显示加载状态
-  if (!mounted || !isHydrated) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="text-center">
-          <Camera className="h-12 w-12 text-primary mx-auto mb-4" />
-          <div className="text-lg">Loading...</div>
-        </div>
-      </div>
-    );
-  }
   return (
     <div className="min-h-screen bg-background">
       {/* Header */}
