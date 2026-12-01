@@ -5,9 +5,10 @@ import { useSession, signOut } from "next-auth/react"
 import { User, LogOut, Settings } from "lucide-react"
 import { Button } from "./button"
 import Link from "next/link"
-import { t } from "@/lib/i18n"
+import { useTranslation } from "@/hooks/use-translation"
 
 export function UserAvatar() {
+  const { t } = useTranslation()
   const { data: session } = useSession()
   const [isOpen, setIsOpen] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)

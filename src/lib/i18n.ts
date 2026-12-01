@@ -251,6 +251,16 @@ const translations: Translations = {
     'auth.error.verification': '验证链接已失效或已被使用，请重新发送。',
     'auth.error.configuration': '服务器认证配置异常，请联系管理员。',
     'auth.error.default': '登录失败，请稍后重试。',
+
+    // 登录错误页
+    'auth.error.title': '登录失败',
+    'auth.error.codeLabel': '错误代码',
+    'auth.error.retry': '重新登录',
+    'auth.error.backHome': '返回首页',
+    'auth.error.helpPrefix': '如果问题持续存在，请',
+    'auth.error.contact': '联系我们',
+    'auth.error.signin': '登录失败，请重试',
+    'auth.error.unknown': '登录过程中发生未知错误，请重试',
     
     // 语言
     'language.chinese': '中文',
@@ -511,6 +521,16 @@ const translations: Translations = {
     'auth.error.verification': 'The sign-in link has expired or has already been used. Please request a new one.',
     'auth.error.configuration': 'Server authentication configuration error. Please contact support.',
     'auth.error.default': 'Sign-in failed. Please try again.',
+
+    // Auth error page
+    'auth.error.title': 'Sign-in failed',
+    'auth.error.codeLabel': 'Error code',
+    'auth.error.retry': 'Try again',
+    'auth.error.backHome': 'Back to Home',
+    'auth.error.helpPrefix': 'If the problem persists, please',
+    'auth.error.contact': 'contact us',
+    'auth.error.signin': 'Sign-in failed. Please try again.',
+    'auth.error.unknown': 'An unknown error occurred during sign-in. Please try again.',
     
     // Common actions
     'common.generate': 'Generate',
