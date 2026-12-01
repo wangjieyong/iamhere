@@ -182,6 +182,34 @@ describe('POST /api/generate', () => {
     expect(__mockGenerateContent).not.toHaveBeenCalled()
   })
 
+  it('returns 404 without calling the model when the authenticated user no longer exists', async () => {
+    mockUserFindUnique.mockResolvedValue(null)
+
+    const response = await POST(buildRequest())
+    const body = await response.json()
+
+    expect(response.status).toBe(404)
+    expect(body.error.code).toBe('UNAUTHORIZED')
+    expect(__mockGenerateContent).not.toHaveBeenCalled()
+    expect(mockTransaction).not.toHaveBeenCalled()
+    expect(mockCreate).not.toHaveBeenCalled()
+    expect(mockUpsert).not.toHaveBeenCalled()
+  })
+
+  it('returns 500 for an unexpected internal error without touching the model', async () => {
+    mockUserFindUnique.mockRejectedValue(new Error('unexpected failure'))
+
+    const response = await POST(buildRequest())
+    const body = await response.json()
+
+    expect(response.status).toBe(500)
+    expect(body.error.code).toBe('INTERNAL_SERVER_ERROR')
+    expect(__mockGenerateContent).not.toHaveBeenCalled()
+    expect(mockTransaction).not.toHaveBeenCalled()
+    expect(mockCreate).not.toHaveBeenCalled()
+    expect(mockUpsert).not.toHaveBeenCalled()
+  })
+
   it('returns 200 with a top-level id and the real JPEG mime type on success', async () => {
     const response = await POST(buildRequest())
     const body = await response.json()
