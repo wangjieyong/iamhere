@@ -59,7 +59,8 @@ npm install @types/react-email --save-dev
 RESEND_API_KEY="re_xxxxxxxxxx"
 
 # 发件人邮箱 (需要验证域名)
-FROM_EMAIL="noreply@snaphere.app"
+# Resend 必须先验证 snapthere.app，且发件地址需与 EMAIL_FROM 一致
+EMAIL_FROM="noreply@snapthere.app"
 ```
 
 ### 3. 创建邮件服务
@@ -79,7 +80,7 @@ export interface EmailOptions {
 }
 
 export class EmailService {
-  private fromEmail = process.env.FROM_EMAIL || 'noreply@snaphere.app'
+  private fromEmail = process.env.EMAIL_FROM || 'noreply@snapthere.app'
 
   async sendEmail(options: EmailOptions) {
     try {

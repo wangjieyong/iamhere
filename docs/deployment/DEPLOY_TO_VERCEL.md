@@ -45,7 +45,10 @@ git push origin main
 DATABASE_URL=postgresql://username:password@host:5432/database
 
 # NextAuth 配置
+# 生产环境使用自定义域名 https://snapthere.app（无尾斜杠）
 NEXTAUTH_URL=https://your-project-name.vercel.app
+# 构建期内联，修改后必须重新构建；Preview 环境需单独设置，不可复用生产值
+NEXT_PUBLIC_BASE_URL=https://your-project-name.vercel.app
 NEXTAUTH_SECRET=your-32-character-secret-key
 
 # Google OAuth (从 Google Cloud Console 获取)
@@ -126,7 +129,8 @@ DATABASE_URL="your-production-database-url" npx prisma migrate deploy
 2. **配置自定义域名（可选）**
    - 在 Vercel 项目设置中，前往 "Domains"
    - 添加你的自定义域名
-   - 更新 `NEXTAUTH_URL` 环境变量为你的自定义域名
+   - 将 `NEXTAUTH_URL` 与 `NEXT_PUBLIC_BASE_URL` 更新为你的自定义域名（生产为 `https://snapthere.app`）
+   - `NEXT_PUBLIC_BASE_URL` 为构建期内联，修改后需重新部署
 
 ### 第七步：部署和测试
 

@@ -31,7 +31,7 @@ export class EmailService {
 
   private constructor() {
     // 使用环境变量配置发件人邮箱
-    this.fromEmail = process.env.EMAIL_FROM || 'noreply@snaphere.app';
+    this.fromEmail = process.env.EMAIL_FROM || 'noreply@snapthere.app';
   }
 
   public static getInstance(): EmailService {
