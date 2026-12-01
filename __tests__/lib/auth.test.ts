@@ -1,8 +1,3 @@
-// Mock environment variables
-process.env.GOOGLE_CLIENT_ID = 'test-client-id'
-process.env.GOOGLE_CLIENT_SECRET = 'test-client-secret'
-process.env.NEXTAUTH_SECRET = 'test-secret'
-
 // Mock Prisma
 jest.mock('@/lib/prisma', () => ({
   prisma: {
@@ -20,14 +15,40 @@ jest.mock('@/lib/prisma', () => ({
   },
 }))
 
+// Mock Email service
+jest.mock('@/lib/email', () => ({
+  emailService: {
+    sendMagicLinkEmail: jest.fn(),
+  },
+}))
+
 // Mock next-auth providers
-jest.mock('next-auth/providers/google', () => {
-  return jest.fn(() => ({
+jest.mock('next-auth/providers/google', () =>
+  jest.fn((options?: Record<string, unknown>) => ({
     id: 'google',
     name: 'Google',
     type: 'oauth',
+    options,
   }))
-})
+)
+
+jest.mock('next-auth/providers/twitter', () =>
+  jest.fn((options?: Record<string, unknown>) => ({
+    id: 'twitter',
+    name: 'Twitter',
+    type: 'oauth',
+    options,
+  }))
+)
+
+jest.mock('next-auth/providers/email', () =>
+  jest.fn((options?: Record<string, unknown>) => ({
+    id: 'email',
+    name: 'Email',
+    type: 'email',
+    options,
+  }))
+)
 
 // Mock PrismaAdapter
 jest.mock('@next-auth/prisma-adapter', () => ({
@@ -35,33 +56,147 @@ jest.mock('@next-auth/prisma-adapter', () => ({
 }))
 
 describe('Auth Configuration', () => {
+  const originalEnv = {
+    GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
+    GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
+    NEXTAUTH_SECRET: process.env.NEXTAUTH_SECRET,
+    ENABLE_TWITTER_AUTH: process.env.ENABLE_TWITTER_AUTH,
+    TWITTER_CLIENT_ID: process.env.TWITTER_CLIENT_ID,
+    TWITTER_CLIENT_SECRET: process.env.TWITTER_CLIENT_SECRET,
+  }
+
+  beforeEach(() => {
+    jest.resetModules()
+    jest.clearAllMocks()
+
+    process.env.GOOGLE_CLIENT_ID = 'test-client-id'
+    process.env.GOOGLE_CLIENT_SECRET = 'test-client-secret'
+    process.env.NEXTAUTH_SECRET = 'test-secret'
+    delete process.env.ENABLE_TWITTER_AUTH
+    delete process.env.TWITTER_CLIENT_ID
+    delete process.env.TWITTER_CLIENT_SECRET
+  })
+
+  afterAll(() => {
+    for (const [key, value] of Object.entries(originalEnv)) {
+      if (value === undefined) {
+        delete process.env[key]
+      } else {
+        process.env[key] = value
+      }
+    }
+  })
+
   it('should have environment variables configured', () => {
     expect(process.env.GOOGLE_CLIENT_ID).toBe('test-client-id')
     expect(process.env.GOOGLE_CLIENT_SECRET).toBe('test-client-secret')
     expect(process.env.NEXTAUTH_SECRET).toBe('test-secret')
   })
 
-  it('should be able to import auth configuration', async () => {
-    // Dynamic import to avoid module loading issues
-    const { authOptions } = await import('@/lib/auth')
-    
-    expect(authOptions).toBeDefined()
-    expect(authOptions.providers).toBeDefined()
-    expect(authOptions.callbacks).toBeDefined()
+  describe('Provider Registration & Twitter Auth Toggle', () => {
+    it('should disable Twitter provider by default when ENABLE_TWITTER_AUTH is unset', async () => {
+      process.env.TWITTER_CLIENT_ID = 'tw-client-id'
+      process.env.TWITTER_CLIENT_SECRET = 'tw-client-secret'
+
+      const TwitterProvider = (await import('next-auth/providers/twitter')).default
+      const { authOptions, isTwitterAuthEnabled } = await import('@/lib/auth')
+
+      expect(isTwitterAuthEnabled()).toBe(false)
+      expect(authOptions.providers.map((p) => p.id)).toEqual(['google', 'email'])
+      expect(TwitterProvider).not.toHaveBeenCalled()
+    })
+
+    it('should not register Twitter provider when ENABLE_TWITTER_AUTH is explicitly false', async () => {
+      process.env.ENABLE_TWITTER_AUTH = 'false'
+      process.env.TWITTER_CLIENT_ID = 'tw-client-id'
+      process.env.TWITTER_CLIENT_SECRET = 'tw-client-secret'
+
+      const TwitterProvider = (await import('next-auth/providers/twitter')).default
+      const { authOptions, isTwitterAuthEnabled } = await import('@/lib/auth')
+
+      expect(isTwitterAuthEnabled()).toBe(false)
+      expect(authOptions.providers.map((p) => p.id)).toEqual(['google', 'email'])
+      expect(TwitterProvider).not.toHaveBeenCalled()
+    })
+
+    it('should require strict lowercase "true" for ENABLE_TWITTER_AUTH', async () => {
+      const { isTwitterAuthEnabled, buildAuthProviders } = await import('@/lib/auth')
+
+      for (const nonStrictValue of ['TRUE', '1', ' true ', 'yes', '']) {
+        const env: NodeJS.ProcessEnv = {
+          NODE_ENV: 'test',
+          GOOGLE_CLIENT_ID: 'g-id',
+          GOOGLE_CLIENT_SECRET: 'g-secret',
+          ENABLE_TWITTER_AUTH: nonStrictValue,
+          TWITTER_CLIENT_ID: 'tw-id',
+          TWITTER_CLIENT_SECRET: 'tw-secret',
+        }
+        expect(isTwitterAuthEnabled(env)).toBe(false)
+        expect(buildAuthProviders(env).map((p) => p.id)).toEqual(['google', 'email'])
+      }
+    })
+
+    it('should not register Twitter provider when toggle is true but credentials are missing or whitespace', async () => {
+      const { isTwitterAuthEnabled, buildAuthProviders } = await import('@/lib/auth')
+
+      const invalidCredentialCases: Array<{
+        TWITTER_CLIENT_ID?: string
+        TWITTER_CLIENT_SECRET?: string
+      }> = [
+        { TWITTER_CLIENT_ID: undefined, TWITTER_CLIENT_SECRET: 'tw-secret' },
+        { TWITTER_CLIENT_ID: 'tw-id', TWITTER_CLIENT_SECRET: undefined },
+        { TWITTER_CLIENT_ID: '   ', TWITTER_CLIENT_SECRET: 'tw-secret' },
+        { TWITTER_CLIENT_ID: 'tw-id', TWITTER_CLIENT_SECRET: '  \t ' },
+      ]
+
+      for (const creds of invalidCredentialCases) {
+        const env: NodeJS.ProcessEnv = {
+          NODE_ENV: 'test',
+          GOOGLE_CLIENT_ID: 'g-id',
+          GOOGLE_CLIENT_SECRET: 'g-secret',
+          ENABLE_TWITTER_AUTH: 'true',
+          ...creds,
+        }
+        expect(isTwitterAuthEnabled(env)).toBe(false)
+        expect(buildAuthProviders(env).map((p) => p.id)).toEqual(['google', 'email'])
+      }
+    })
+
+    it('should register Twitter provider with trimmed credentials when toggle is "true" and credentials are present', async () => {
+      process.env.ENABLE_TWITTER_AUTH = 'true'
+      process.env.TWITTER_CLIENT_ID = '  tw-client-id  '
+      process.env.TWITTER_CLIENT_SECRET = '  tw-client-secret  '
+
+      const TwitterProvider = (await import('next-auth/providers/twitter')).default
+      const { authOptions, isTwitterAuthEnabled } = await import('@/lib/auth')
+
+      expect(isTwitterAuthEnabled()).toBe(true)
+      expect(authOptions.providers.map((p) => p.id)).toEqual([
+        'google',
+        'twitter',
+        'email',
+      ])
+      expect(TwitterProvider).toHaveBeenCalledTimes(1)
+      expect(TwitterProvider).toHaveBeenCalledWith({
+        clientId: 'tw-client-id',
+        clientSecret: 'tw-client-secret',
+        version: '2.0',
+      })
+    })
   })
 
   describe('Callback Functions', () => {
     it('should handle JWT callback logic', async () => {
       const { authOptions } = await import('@/lib/auth')
-      
+
       if (authOptions.callbacks?.jwt) {
         const mockUser = { id: 'user123', email: 'test@example.com' }
         const mockToken = { email: 'test@example.com' }
-        
+
         const result = await authOptions.callbacks.jwt({
           token: mockToken,
           user: mockUser,
-        } as any)
+        } as never)
 
         expect(result).toEqual({
           ...mockToken,
@@ -72,18 +207,18 @@ describe('Auth Configuration', () => {
 
     it('should handle session callback logic', async () => {
       const { authOptions } = await import('@/lib/auth')
-      
+
       if (authOptions.callbacks?.session) {
         const mockSession = {
           user: { email: 'test@example.com' },
           expires: '2024-01-01',
         }
         const mockToken = { id: 'user123' }
-        
+
         const result = await authOptions.callbacks.session({
           session: mockSession,
           token: mockToken,
-        } as any)
+        } as never)
 
         expect(result).toEqual({
           ...mockSession,
