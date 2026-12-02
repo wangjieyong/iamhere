@@ -217,6 +217,14 @@ const translations: Translations = {
     'error.networkError': '网络连接错误',
     'error.serverError': '服务器错误',
     'error.unknownError': '未知错误',
+
+    // AI 服务失败（按后端原因码区分，便于用户判断该做什么）
+    'error.aiQuotaExceeded': 'AI 服务配额已用尽，请稍后重试或明天再试',
+    'error.aiTimeout': 'AI 服务处理超时，请稍后重试',
+    'error.aiNetworkError': '暂时无法连接 AI 服务，请稍后重试',
+    'error.aiConfigError': 'AI 服务配置异常，请联系管理员',
+    'error.aiSafetyBlocked': '该图片无法生成结果，请更换照片后重试',
+    'error.aiRetryWithNewPhoto': '本次未能生成图片，请调整照片或稍后重试',
     
     // Authentication
     'auth.welcomeBack': '欢迎回来',
@@ -487,6 +495,14 @@ const translations: Translations = {
     'error.networkError': 'Network connection error',
     'error.serverError': 'Server error',
     'error.unknownError': 'Unknown error',
+
+    // AI service failures (matched to backend reason codes)
+    'error.aiQuotaExceeded': 'AI service quota exhausted, please try again later or tomorrow',
+    'error.aiTimeout': 'The AI service timed out, please try again later',
+    'error.aiNetworkError': 'Cannot reach the AI service right now, please try again later',
+    'error.aiConfigError': 'AI service is misconfigured, please contact the administrator',
+    'error.aiSafetyBlocked': 'This photo cannot be processed, please try a different one',
+    'error.aiRetryWithNewPhoto': 'Could not generate an image this time, please adjust the photo or try again later',
     
     // Authentication
     'auth.welcomeBack': 'Welcome Back',

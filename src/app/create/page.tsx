@@ -42,6 +42,38 @@ async function readErrorMessage(response: Response, fallback: string): Promise<s
   return fallback
 }
 
+// AI 服务失败原因码到本地化文案 key 的映射。
+// 后端 /api/generate 在 502/503 时附带安全的原因码（error.reason），
+// 据此给出可操作的提示，而不是只有一句通用兜底文案。
+const AI_SERVICE_REASON_MESSAGE_KEYS: Record<string, string> = {
+  quota_exceeded: "error.aiQuotaExceeded",
+  timeout: "error.aiTimeout",
+  network: "error.aiNetworkError",
+  permission_denied: "error.aiConfigError",
+  model_not_found: "error.aiConfigError",
+  safety_blocked: "error.aiSafetyBlocked",
+  no_image: "error.aiRetryWithNewPhoto",
+}
+
+async function readAiServiceErrorMessage(
+  response: Response,
+  translate: (key: string) => string
+): Promise<string> {
+  try {
+    const data = await response.json()
+    const reason = data?.error?.reason
+    if (typeof reason === "string") {
+      const messageKey = AI_SERVICE_REASON_MESSAGE_KEYS[reason]
+      if (messageKey) {
+        return translate(messageKey)
+      }
+    }
+  } catch {
+    // 响应不是 JSON 时走通用兜底文案
+  }
+  return await readErrorMessage(response, translate("error.serverError"))
+}
+
 export default function CreatePage() {
   const { status } = useSession()
   const router = useRouter()
@@ -135,7 +167,7 @@ export default function CreatePage() {
         } else if (response.status === 400) {
           throw new Error(await readErrorMessage(response, t('error.invalidImage')))
         } else if (response.status === 502 || response.status === 503) {
-          throw new Error(await readErrorMessage(response, t('error.serverError')))
+          throw new Error(await readAiServiceErrorMessage(response, t))
         } else {
           throw new Error(await readErrorMessage(response, t('error.unknownError')))
         }

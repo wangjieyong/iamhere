@@ -117,6 +117,7 @@ export async function POST(request: NextRequest) {
         userId: user.id,
         operation: 'image_generation',
         errorKind: result.errorKind,
+        errorReason: result.errorReason,
       })
 
       const status = result.errorKind === 'configuration' ? 503 : 502
@@ -125,7 +126,13 @@ export async function POST(request: NextRequest) {
         result.error || 'AI image generation failed',
         status
       )
-      const errorResponse = createErrorResponse(error, 'zh')
+      const errorResponse = createErrorResponse(error, 'zh') as {
+        error: Record<string, unknown>
+      }
+      // 附带安全的原因码（不含原始错误细节），前端据此给出可操作的提示。
+      if (result.errorReason) {
+        errorResponse.error.reason = result.errorReason
+      }
       return NextResponse.json(errorResponse, { status })
     }
 

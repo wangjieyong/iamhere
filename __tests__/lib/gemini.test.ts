@@ -13,7 +13,7 @@ jest.mock('@google/genai', () => {
   }
 })
 
-import { generateImage, getImageModelName } from '@/lib/gemini'
+import { generateImage, getImageModelName, classifyGenerationError } from '@/lib/gemini'
 import { GoogleGenAI } from '@google/genai'
 
 const { __mockGenerateContent } = jest.requireMock('@google/genai') as {
@@ -70,14 +70,14 @@ describe('generateImage', () => {
   })
 
   it('uses the default GA model when GEMINI_IMAGE_MODEL is not set', async () => {
-    expect(getImageModelName()).toBe('gemini-2.5-flash-image')
+    expect(getImageModelName()).toBe('gemini-nano-banana-2.1')
 
     const result = await generateImage(baseRequest)
 
     expect(result.success).toBe(true)
     expect(__mockGenerateContent).toHaveBeenCalledTimes(1)
     expect(__mockGenerateContent).toHaveBeenCalledWith(
-      expect.objectContaining({ model: 'gemini-2.5-flash-image' })
+      expect.objectContaining({ model: 'gemini-nano-banana-2.1' })
     )
   })
 
@@ -162,8 +162,46 @@ describe('generateImage', () => {
 
     expect(result.success).toBe(false)
     expect(result.errorKind).toBe('upstream')
+    expect(result.errorReason).toBe('model_not_found')
     expect(result.error).toContain('404 NOT_FOUND')
     expect(__mockGenerateContent).toHaveBeenCalledTimes(1)
+  })
+
+  it('classifies quota rejections so the frontend can show an actionable message', async () => {
+    __mockGenerateContent.mockRejectedValue(
+      new Error('429 RESOURCE_EXHAUSTED: You exceeded your current quota')
+    )
+
+    const result = await generateImage(baseRequest)
+
+    expect(result.success).toBe(false)
+    expect(result.errorKind).toBe('upstream')
+    expect(result.errorReason).toBe('quota_exceeded')
+  })
+
+  it('classifies timeouts and network failures distinctly', async () => {
+    __mockGenerateContent.mockRejectedValue(
+      new Error('Request timed out: deadline exceeded after 25000ms')
+    )
+
+    const timeoutResult = await generateImage(baseRequest)
+    expect(timeoutResult.errorReason).toBe('timeout')
+
+    __mockGenerateContent.mockRejectedValue(new Error('fetch failed: ECONNREFUSED'))
+    const networkResult = await generateImage(baseRequest)
+    expect(networkResult.errorReason).toBe('network')
+  })
+
+  it('reports safety blocks when the model returns no image with a SAFETY finish reason', async () => {
+    __mockGenerateContent.mockResolvedValue({
+      candidates: [{ finishReason: 'SAFETY', content: { parts: [] } }],
+    })
+
+    const result = await generateImage(baseRequest)
+
+    expect(result.success).toBe(false)
+    expect(result.errorKind).toBe('upstream')
+    expect(result.errorReason).toBe('safety_blocked')
   })
 
   it('returns a configuration error and makes no call when the API key is missing', async () => {
@@ -185,5 +223,25 @@ describe('generateImage', () => {
     expect(result.success).toBe(false)
     expect(result.errorKind).toBe('upstream')
     expect(__mockGenerateContent).not.toHaveBeenCalled()
+  })
+})
+
+describe('classifyGenerationError', () => {
+  it.each([
+    ['quota_exceeded', '429 RESOURCE_EXHAUSTED: quota exceeded'],
+    ['quota_exceeded', 'Rate limit hit for gemini-2.5'],
+    ['timeout', 'deadline exceeded after 25000ms'],
+    ['network', 'fetch failed'],
+    ['network', 'connect ECONNREFUSED 127.0.0.1:443'],
+    ['permission_denied', '403 PERMISSION_DENIED: API key not valid'],
+    ['model_not_found', '404 NOT_FOUND: model does not exist'],
+    ['safety_blocked', 'Candidate blocked due to SAFETY'],
+    ['unknown', 'something completely unexpected'],
+  ])('classifies %p for message %p', (expected, message) => {
+    expect(classifyGenerationError(message)).toBe(expected)
+  })
+
+  it('prefers quota over generic wording when both match', () => {
+    expect(classifyGenerationError('quota exceeded, please retry')).toBe('quota_exceeded')
   })
 })

@@ -210,6 +210,35 @@ describe('POST /api/generate', () => {
     expect(mockUpsert).not.toHaveBeenCalled()
   })
 
+  it('returns 502 with a safe reason code when the model quota is exceeded', async () => {
+    __mockGenerateContent.mockRejectedValue(
+      new Error('429 RESOURCE_EXHAUSTED: You exceeded your current quota')
+    )
+
+    const response = await POST(buildRequest())
+    const body = await response.json()
+
+    expect(response.status).toBe(502)
+    expect(body.error.code).toBe('AI_SERVICE_ERROR')
+    expect(body.error.reason).toBe('quota_exceeded')
+    // 原始上游错误细节不透传给客户端
+    expect(body.error.details).toBeUndefined()
+    expect(mockTransaction).not.toHaveBeenCalled()
+    expect(mockCreate).not.toHaveBeenCalled()
+    expect(mockUpsert).not.toHaveBeenCalled()
+  })
+
+  it('returns 503 with a configuration reason when the API key is missing', async () => {
+    delete process.env.GOOGLE_AI_API_KEY
+
+    const response = await POST(buildRequest())
+    const body = await response.json()
+
+    expect(response.status).toBe(503)
+    expect(body.error.code).toBe('AI_SERVICE_ERROR')
+    expect(__mockGenerateContent).not.toHaveBeenCalled()
+  })
+
   it('returns 200 with a top-level id and the real JPEG mime type on success', async () => {
     const response = await POST(buildRequest())
     const body = await response.json()
