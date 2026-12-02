@@ -81,6 +81,18 @@ describe('generateImage', () => {
     )
   })
 
+  it('builds a photorealistic prompt with fidelity as the top priority', async () => {
+    const result = await generateImage(baseRequest)
+    const prompt = result.metadata?.prompt ?? ''
+
+    expect(prompt).toContain('Photorealistic travel photograph')
+    expect(prompt).toContain('Null Island')
+    expect(prompt).toContain('Subject fidelity (highest priority)')
+    expect(prompt).toContain('35mm lens')
+    // 避免插画向形容词推高饱和度、稀释关键指令权重
+    expect(prompt).not.toMatch(/vibrant colors|high quality|beautiful/i)
+  })
+
   it('uses GEMINI_IMAGE_MODEL when configured', async () => {
     process.env.GEMINI_IMAGE_MODEL = 'custom-model'
 
