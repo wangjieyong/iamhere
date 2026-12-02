@@ -120,37 +120,46 @@ function normalizeMimeType(value?: string): string {
   return normalized && IMAGE_MIME_PATTERN.test(normalized) ? normalized : DEFAULT_IMAGE_MIME_TYPE;
 }
 
-// 构建优化的提示词
+// 构建优化的提示词。
+//
+// 设计目标：逼真的旅行照片。指令按优先级分层且保持简短：
+// - 人物保真（脸部/身材/服装）是 SnapHere 的核心指标，放在最高优先级；
+// - 场景真实（透视/比例/物理一致的光影）次之；
+// - 相机语言（机身/焦段/光圈/调色）给照片质感；
+// - 刻意避免 "vibrant colors"、"high quality" 等泛化形容词——它们会推高
+//   饱和度、加重塑料感，且稀释关键指令的权重（本次逼真度投诉的根因之一）。
 function buildOptimizedPrompt(request: ImageGenerationRequest): string {
-  let prompt = request.prompt;
+  const location = request.location || 'the specified location';
+  let prompt: string;
 
-  // 如果有输入图片，优化为图片融合提示词
   if (request.inputImage) {
-    prompt = `Based on the uploaded image, create a new travel photograph that seamlessly integrates the person/subject from the uploaded image into a beautiful scene at ${request.location || 'the specified location'}. 
-    
-    Instructions:
-    - Keep the person's appearance, clothing, and pose from the original image
-    - Place them naturally in the new location environment
-    - Ensure realistic lighting and shadows that match the new environment
-    - Maintain photorealistic quality and natural composition
-    - Make it look like an authentic travel photo taken at the destination
-    - Preserve the person's facial features and characteristics exactly
-    
-    ${request.prompt}`;
+    prompt = `Photorealistic travel photograph: take the person from the reference image and place them naturally in a real scene at ${location}.
+
+Subject fidelity (highest priority):
+- Preserve the subject's face, hairstyle, body proportions, and outfit from the reference image exactly
+- Natural skin texture and true-to-life skin tone; no beautification or retouching artifacts
+
+Scene realism:
+- Match the subject's scale, perspective, and depth of field to the environment
+- Physically correct shadows and ambient light consistent with the time of day
+- Include the recognizable landmark or environment details of ${location}
+
+Camera style:
+- Shot on a full-frame camera, 35mm lens, f/2.8
+- Natural color grading and balanced exposure, no oversaturation
+- Candid documentary style, as if photographed by a travel companion
+
+${request.prompt}`;
+  } else if (request.location) {
+    prompt = `Photorealistic travel photograph at ${location}. ${request.prompt}`;
   } else {
-    // 如果没有输入图片，使用原来的逻辑
-    if (request.location) {
-      prompt = `Create a beautiful, photorealistic travel image at ${request.location}. ${prompt}`;
-    }
+    prompt = request.prompt;
   }
 
   // 如果指定了风格，添加风格描述
   if (request.style) {
     prompt += ` Style: ${request.style}.`;
   }
-
-  // 添加质量和细节要求
-  prompt += ' High quality, detailed, professional travel photography, vibrant colors, excellent composition, natural lighting.';
 
   return prompt;
 }

@@ -97,8 +97,9 @@ export async function POST(request: NextRequest) {
     const buffer = Buffer.from(bytes)
     const base64Image = buffer.toString('base64')
 
-    // 构建基础提示词
-    const basePrompt = `基于这张照片和位置信息（${location.address}），生成一个美丽的旅行场景图片。保持原有的构图和风格，但增强视觉效果，让它看起来更加吸引人和专业。`
+    // 构建基础提示词：只描述任务目标，逼真度的摄影细节由 gemini.ts 模板补充。
+    // 不再使用「保持原有构图但增强视觉效果」这类相互矛盾的指令。
+    const basePrompt = `生成一张逼真的旅行照片：把上传照片中的人物自然地放到 ${location.address} 的真实场景中。`
 
     // 准备图像生成请求
     const imageRequest: ImageGenerationRequest = {
