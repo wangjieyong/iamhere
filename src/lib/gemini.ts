@@ -1,40 +1,91 @@
 import { GoogleGenAI, Modality, type Part } from '@google/genai';
 
-// 默认生图模型（GA）。模型退役或账号不可用时，通过 GEMINI_IMAGE_MODEL 切换，
+// 默认生图模型（GA，Nano Banana 2.1）。人物一致性是本产品图融合场景的核心指标，
+// 且单价低于前代。gemini-2.5-flash-image 将于 2027-03-15 退役，不要回退。
+// 模型退役或账号不可用时，通过 GEMINI_IMAGE_MODEL 切换，不要改代码、
 // 不要回退到已退役的 *-preview 模型。
-const DEFAULT_IMAGE_MODEL = 'gemini-2.5-flash-image';
+const DEFAULT_IMAGE_MODEL = 'gemini-nano-banana-2.1';
 const MODEL_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const IMAGE_MIME_PATTERN = /^image\/[a-z0-9.+-]+$/i;
 const DEFAULT_IMAGE_MIME_TYPE = 'image/png';
 // 单次生成必须小于 vercel.json 的 maxDuration（30s），为路由后续入库留出余量。
 const GENERATION_TIMEOUT_MS = 25_000;
 
-// 在开发环境中设置代理
+// 在开发环境中设置代理（仅当显式配置了 DEV_PROXY_URL 或标准代理环境变量时）。
+// 没有配置任何代理时直连，避免硬编码回退到不存在的本地代理端口导致
+// Gemini 调用必然失败（表现为「AI 服务暂时不可用」）。
 if (process.env.NODE_ENV === 'development' && typeof window === 'undefined') {
   // 只在服务器端（Node.js）环境中设置代理
-  const proxyUrl = process.env.https_proxy || process.env.HTTPS_PROXY || process.env.http_proxy || process.env.HTTP_PROXY || 'http://127.0.0.1:1087';
+  const proxyUrl =
+    process.env.DEV_PROXY_URL?.trim() ||
+    process.env.HTTPS_PROXY ||
+    process.env.https_proxy ||
+    process.env.HTTP_PROXY ||
+    process.env.http_proxy ||
+    '';
 
-  try {
-    const { HttpsProxyAgent } = require('https-proxy-agent');
-    const originalFetch = global.fetch;
+  if (proxyUrl) {
+    try {
+      const { HttpsProxyAgent } = require('https-proxy-agent');
+      const originalFetch = global.fetch;
 
-    // 重写全局 fetch 以使用代理
-    global.fetch = async (url: string | URL | Request, options: any = {}) => {
-      if (typeof url === 'string' && url.includes('generativelanguage.googleapis.com')) {
-        const { default: fetch } = await import('node-fetch');
-        const agent = new HttpsProxyAgent(proxyUrl);
-        return fetch(url, { ...options, agent }) as any;
-      }
-      return originalFetch(url, options);
-    };
+      // 重写全局 fetch 以使用代理
+      global.fetch = async (url: string | URL | Request, options: any = {}) => {
+        if (typeof url === 'string' && url.includes('generativelanguage.googleapis.com')) {
+          const { default: fetch } = await import('node-fetch');
+          const agent = new HttpsProxyAgent(proxyUrl);
+          return fetch(url, { ...options, agent }) as any;
+        }
+        return originalFetch(url, options);
+      };
 
-    console.log(`[Gemini] Development proxy configured: ${proxyUrl}`);
-  } catch (error) {
-    console.warn('[Gemini] Failed to configure proxy:', error);
+      console.log(`[Gemini] Development proxy configured: ${proxyUrl}`);
+    } catch (error) {
+      console.warn('[Gemini] Failed to configure proxy:', error);
+    }
+  } else {
+    console.log('[Gemini] No development proxy configured; using direct connection');
   }
 }
 
 export type ImageGenerationErrorKind = 'configuration' | 'upstream';
+
+// 上游失败的安全原因码（不含任何敏感信息），用于前端展示可操作的提示，
+// 并写入结构化日志便于排查「AI 服务暂时不可用」的真实根因。
+export type ImageGenerationErrorReason =
+  | 'quota_exceeded'
+  | 'timeout'
+  | 'network'
+  | 'permission_denied'
+  | 'model_not_found'
+  | 'safety_blocked'
+  | 'no_image'
+  | 'unknown';
+
+// 根据上游错误消息分类。匹配顺序有优先级：配额/超时优先于通用的网络错误。
+export function classifyGenerationError(message: string): ImageGenerationErrorReason {
+  const normalized = message.toLowerCase();
+
+  if (/resource_exhausted|quota|rate limit|429/.test(normalized)) {
+    return 'quota_exceeded';
+  }
+  if (/deadline|timed? ?out|etimedout|aborted/.test(normalized)) {
+    return 'timeout';
+  }
+  if (/econnrefused|enotfound|econnreset|fetch failed|network|socket hang up|dns/.test(normalized)) {
+    return 'network';
+  }
+  if (/permission|403|forbidden/.test(normalized)) {
+    return 'permission_denied';
+  }
+  if (/not found|404|unsupported|invalid model|does not exist|is not available/.test(normalized)) {
+    return 'model_not_found';
+  }
+  if (/safety|blocked|prohibited content/.test(normalized)) {
+    return 'safety_blocked';
+  }
+  return 'unknown';
+}
 
 // 图像生成接口
 export interface ImageGenerationRequest {
@@ -51,6 +102,7 @@ export interface ImageGenerationResponse {
   mimeType?: string; // MIME type reported by the model
   error?: string;
   errorKind?: ImageGenerationErrorKind;
+  errorReason?: ImageGenerationErrorReason;
   metadata?: {
     prompt: string;
     model: string;
@@ -130,6 +182,7 @@ export async function generateImage(request: ImageGenerationRequest): Promise<Im
     return {
       success: false,
       errorKind: 'upstream',
+      errorReason: 'no_image',
       error: 'Input image mime type is missing',
     };
   }
@@ -178,15 +231,23 @@ export async function generateImage(request: ImageGenerationRequest): Promise<Im
     }
 
     if (!imageData) {
+      const finishReason = response.candidates?.[0]?.finishReason;
+      const isSafetyBlock =
+        typeof finishReason === 'string' && finishReason.toUpperCase().includes('SAFETY');
+
       console.error('[Gemini] No image data in response', {
         model,
         durationMs: Date.now() - startedAt,
         hasInputImage: !!request.inputImage,
+        finishReason: finishReason ?? null,
       });
       return {
         success: false,
         errorKind: 'upstream',
-        error: 'No image data found in Gemini response',
+        errorReason: isSafetyBlock ? 'safety_blocked' : 'no_image',
+        error: isSafetyBlock
+          ? 'Image generation blocked by safety filters'
+          : 'No image data found in Gemini response',
       };
     }
 
@@ -209,17 +270,20 @@ export async function generateImage(request: ImageGenerationRequest): Promise<Im
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    const errorReason = classifyGenerationError(message);
     // 只记录必要的诊断信息，禁止记录 apiKey / 完整 base64 / 用户照片。
     console.error('[Gemini] Image generation failed', {
       model,
       durationMs: Date.now() - startedAt,
       hasInputImage: !!request.inputImage,
+      errorReason,
       error: message,
     });
 
     return {
       success: false,
       errorKind: 'upstream',
+      errorReason,
       error: message,
     };
   }
@@ -239,7 +303,7 @@ export function getModelInfo() {
       'Natural Language Editing',
     ],
     pricing: {
-      perImage: 0.039, // USD
+      perImage: 0.0336, // USD（1K 输出）
       perMillionTokens: 30.0, // USD
       tokensPerImage: 1290,
     },

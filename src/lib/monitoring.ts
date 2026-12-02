@@ -1,4 +1,5 @@
 // 监控和分析工具
+import { getImageModelName } from '@/lib/gemini'
 export interface AnalyticsEvent {
   event: string
   properties?: Record<string, unknown>
@@ -208,19 +209,54 @@ export class HealthChecker {
   async checkExternalServices(): Promise<Record<string, { status: 'healthy' | 'unhealthy', details?: string }>> {
     const results: Record<string, { status: 'healthy' | 'unhealthy', details?: string }> = {}
 
-    // 检查Google AI API
+    // 检查Google AI API（真实调用，不只检查密钥是否存在）
     try {
-      const apiKey = process.env.GOOGLE_AI_API_KEY
+      const apiKey = process.env.GOOGLE_AI_API_KEY?.trim()
+
       if (apiKey && apiKey !== 'your-google-ai-api-key') {
-        // 简单的API可用性检查
-        results.google_ai = { status: 'healthy' }
+        // 调用免费且不产生生图计费的 models.list，验证密钥有效且目标模型可用。
+        // 这能把「密钥已配置但调用必然失败」（密钥无效/无权限/模型不可用/网络不通）
+        // 从生成报错提前暴露到健康检查。
+        const response = await fetch(
+          'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',
+          {
+            headers: { 'x-goog-api-key': apiKey },
+            signal: AbortSignal.timeout(5_000),
+          }
+        )
+
+        if (!response.ok) {
+          const details =
+            response.status === 401 || response.status === 403
+              ? `API key invalid or lacks access (HTTP ${response.status})`
+              : `Gemini API error (HTTP ${response.status})`
+          results.google_ai = { status: 'unhealthy', details }
+        } else {
+          const data = (await response.json()) as {
+            models?: Array<{ name?: string }>
+          }
+          const model = getImageModelName()
+          const modelNames = (data.models ?? []).map((m) => m.name ?? '')
+          const modelAvailable = modelNames.some(
+            (name) => name === `models/${model}` || name === model
+          )
+
+          results.google_ai = modelAvailable
+            ? { status: 'healthy' }
+            : {
+                status: 'unhealthy',
+                details: `Configured image model "${model}" is not available for this API key`,
+              }
+        }
       } else {
         results.google_ai = { status: 'unhealthy', details: 'API key not configured' }
       }
     } catch (error) {
-      results.google_ai = { 
-        status: 'unhealthy', 
-        details: error instanceof Error ? error.message : 'Unknown error' 
+      results.google_ai = {
+        status: 'unhealthy',
+        details: `Gemini API unreachable: ${
+          error instanceof Error ? error.message : 'Unknown error'
+        }`,
       }
     }
 
