@@ -50,7 +50,7 @@ describe('validateImageFile (AC-6)', () => {
 
     expect(result).toEqual({
       isValid: false,
-      error: 'File size must be less than 20 MB',
+      error: 'File size must be less than 4 MB',
     })
   })
 })
