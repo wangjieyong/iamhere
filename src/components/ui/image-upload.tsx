@@ -1,11 +1,11 @@
 "use client"
 
-import { useState, useCallback, useRef } from "react"
+import { useState, useCallback, useRef, useEffect } from "react"
 import { Upload, X, Image as ImageIcon } from "lucide-react"
 import { Button } from "./button"
 import { validateImageFile } from "@/lib/utils"
 import { FILE_LIMITS } from "@/lib/constants"
-import { t } from "@/lib/i18n"
+import { useTranslation } from "@/hooks/use-translation"
 
 interface ImageUploadProps {
   onImageSelect: (file: File) => void
@@ -22,10 +22,26 @@ export function ImageUpload({
   maxSize = FILE_LIMITS.MAX_IMAGE_SIZE_MB,
   accept = "image/*"
 }: ImageUploadProps) {
+  const { t } = useTranslation()
   const [isDragging, setIsDragging] = useState(false)
   const [error, setError] = useState<string>("")
   const [preview, setPreview] = useState<string>("")
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const prevSelectedImageRef = useRef<File | undefined>(selectedImage)
+  const readTokenRef = useRef(0)
+
+  // 当受控 selectedImage 从有值变为无值时，同步清理预览与文件输入框
+  useEffect(() => {
+    if (prevSelectedImageRef.current && !selectedImage) {
+      readTokenRef.current += 1
+      setPreview("")
+      setError("")
+      if (fileInputRef.current) {
+        fileInputRef.current.value = ""
+      }
+    }
+    prevSelectedImageRef.current = selectedImage
+  }, [selectedImage])
 
   // 处理文件选择
   const handleFileSelect = useCallback((file: File) => {
@@ -44,14 +60,17 @@ export function ImageUpload({
     }
 
     // 创建预览
+    const currentToken = ++readTokenRef.current
     const reader = new FileReader()
     reader.onload = (e) => {
-      setPreview(e.target?.result as string)
+      if (readTokenRef.current === currentToken) {
+        setPreview((e.target?.result as string) || "")
+      }
     }
     reader.readAsDataURL(file)
 
     onImageSelect(file)
-  }, [maxSize, onImageSelect])
+  }, [maxSize, onImageSelect, t])
 
   // 处理拖拽
   const handleDragOver = useCallback((e: React.DragEvent) => {
@@ -78,12 +97,15 @@ export function ImageUpload({
   const handleFileInput = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files
     if (files && files.length > 0) {
-      handleFileSelect(files[0])
+      const selectedFile = files[0]
+      e.target.value = ""
+      handleFileSelect(selectedFile)
     }
   }, [handleFileSelect])
 
   // 移除图片
   const handleRemove = useCallback(() => {
+    readTokenRef.current += 1
     setPreview("")
     setError("")
     if (fileInputRef.current) {
@@ -163,8 +185,10 @@ export function ImageUpload({
               
               {/* 移除按钮 */}
               <button
+                type="button"
+                aria-label={t('upload.removeImage')}
                 onClick={handleRemove}
-                className="absolute top-2 right-2 p-1 bg-background/80 hover:bg-background rounded-full opacity-0 group-hover:opacity-100 transition-opacity"
+                className="absolute top-2 right-2 p-1 bg-background/80 hover:bg-background rounded-full opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -173,6 +197,7 @@ export function ImageUpload({
 
           {/* 重新选择按钮 */}
           <Button
+            type="button"
             variant="outline"
             size="sm"
             onClick={openFileSelector}

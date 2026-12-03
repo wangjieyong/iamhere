@@ -2,17 +2,10 @@
 
 import { useState, useCallback, useEffect, useRef } from "react"
 import { MapPin, Search, Loader2, Navigation } from "lucide-react"
+import "mapbox-gl/dist/mapbox-gl.css"
 import { Button } from "./button"
 import { geocodeSearch, reverseGeocode, MAPBOX_CONFIG, isMapboxConfigured } from "@/lib/mapbox"
-import { t } from "@/lib/i18n"
-
-// 动态导入 Mapbox GL JS
-let mapboxgl: typeof import('mapbox-gl').default | null = null
-if (typeof window !== 'undefined') {
-  import('mapbox-gl').then((module) => {
-    mapboxgl = module.default
-  })
-}
+import { useTranslation } from "@/hooks/use-translation"
 
 interface Location {
   lat: number
@@ -27,6 +20,7 @@ interface MapSelectorProps {
 }
 
 export function MapSelector({ onLocationSelect, selectedLocation }: MapSelectorProps) {
+  const { t } = useTranslation()
   const [activeTab, setActiveTab] = useState<'search' | 'map' | 'location'>('search')
   const [searchQuery, setSearchQuery] = useState('')
   const [isSearching, setIsSearching] = useState(false)
@@ -38,7 +32,20 @@ export function MapSelector({ onLocationSelect, selectedLocation }: MapSelectorP
   
   const mapContainer = useRef<HTMLDivElement>(null)
   const map = useRef<import('mapbox-gl').Map | null>(null)
-  const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+  const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const onLocationSelectRef = useRef(onLocationSelect)
+  const tRef = useRef(t)
+
+  onLocationSelectRef.current = onLocationSelect
+  tRef.current = t
+
+  useEffect(() => {
+    return () => {
+      if (searchTimeoutRef.current) {
+        clearTimeout(searchTimeoutRef.current)
+      }
+    }
+  }, [])
 
 
 
@@ -119,40 +126,40 @@ export function MapSelector({ onLocationSelect, selectedLocation }: MapSelectorP
   // 获取当前位置
   const getCurrentLocation = useCallback(() => {
     if (!navigator.geolocation) {
-      alert(t('map.geolocationNotSupported'))
+      alert(tRef.current('map.geolocationNotSupported'))
       return
     }
 
     setIsGettingLocation(true)
     navigator.geolocation.getCurrentPosition(
-        async (position) => {
-          const { latitude, longitude } = position.coords
-          try {
-            const result = await reverseGeocode(latitude, longitude)
-            const location: Location = {
-              lat: latitude,
-              lng: longitude,
-              address: result?.place_name || `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`,
-              name: t('map.currentLocation')
-            }
-            onLocationSelect(location)
-          } catch (error) {
-            console.error('Failed to get address:', error)
-            const location: Location = {
-              lat: latitude,
-              lng: longitude,
-              address: `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`,
-              name: t('map.currentLocation')
-            }
-            onLocationSelect(location)
-          } finally {
-            setIsGettingLocation(false)
+      async (position) => {
+        const { latitude, longitude } = position.coords
+        try {
+          const result = await reverseGeocode(longitude, latitude)
+          const location: Location = {
+            lat: latitude,
+            lng: longitude,
+            address: result?.place_name || `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`,
+            name: tRef.current('map.currentLocation')
           }
-        },
+          onLocationSelectRef.current(location)
+        } catch (error) {
+          console.error('Failed to get address:', error)
+          const location: Location = {
+            lat: latitude,
+            lng: longitude,
+            address: `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`,
+            name: tRef.current('map.currentLocation')
+          }
+          onLocationSelectRef.current(location)
+        } finally {
+          setIsGettingLocation(false)
+        }
+      },
       (error) => {
         console.error('Geolocation failed:', error)
         setIsGettingLocation(false)
-        alert(t('map.geolocationFailed'))
+        alert(tRef.current('map.geolocationFailed'))
       },
       {
         enableHighAccuracy: true,
@@ -160,7 +167,9 @@ export function MapSelector({ onLocationSelect, selectedLocation }: MapSelectorP
         maximumAge: 300000
       }
     )
-  }, [onLocationSelect])
+  }, [])
+
+  const hasSelectedLocation = Boolean(selectedLocation)
 
   // 初始化地图
   useEffect(() => {
@@ -170,51 +179,72 @@ export function MapSelector({ onLocationSelect, selectedLocation }: MapSelectorP
       map.current = null
     }
 
-    // 初始化新地图实例
-    if (activeTab === 'map' && mapContainer.current && mapboxgl && isMapboxConfigured()) {
-      // 确保容器为空
-      mapContainer.current.innerHTML = ''
-      
-      map.current = new mapboxgl.Map({
-        container: mapContainer.current,
-        style: 'mapbox://styles/mapbox/streets-v12',
-        center: [116.4074, 39.9042],
-        zoom: 10,
-        accessToken: MAPBOX_CONFIG.accessToken
-      })
-
-      map.current.on('click', async (e: import('mapbox-gl').MapMouseEvent) => {
-        const { lng, lat } = e.lngLat
-        try {
-          const result = await reverseGeocode(lng, lat)
-          const location: Location = {
-            lat,
-            lng,
-            address: result?.place_name || `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
-            name: t('map.mapSelection')
-          }
-          onLocationSelect(location)
-        } catch (error) {
-          console.error('Failed to get address:', error)
-          const location: Location = {
-            lat,
-            lng,
-            address: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
-            name: t('map.mapSelection')
-          }
-          onLocationSelect(location)
-        }
-      })
+    if (activeTab !== 'map' || hasSelectedLocation || !isMapboxConfigured()) {
+      return
     }
+
+    let cancelled = false
+
+    const initMap = async () => {
+      try {
+        const mapboxModule = await import('mapbox-gl')
+        const mapboxgl = (mapboxModule.default ?? mapboxModule) as typeof import('mapbox-gl').default
+
+        if (cancelled || !mapContainer.current) {
+          return
+        }
+
+        // 确保容器为空
+        mapContainer.current.innerHTML = ''
+
+        const mapInstance = new mapboxgl.Map({
+          container: mapContainer.current,
+          style: MAPBOX_CONFIG.style || 'mapbox://styles/mapbox/streets-v12',
+          center: [116.4074, 39.9042],
+          zoom: 10,
+          accessToken: MAPBOX_CONFIG.accessToken
+        })
+
+        map.current = mapInstance
+
+        mapInstance.on('click', async (e: import('mapbox-gl').MapMouseEvent) => {
+          const { lng, lat } = e.lngLat
+          try {
+            const result = await reverseGeocode(lng, lat)
+            const location: Location = {
+              lat,
+              lng,
+              address: result?.place_name || `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+              name: tRef.current('map.mapSelection')
+            }
+            onLocationSelectRef.current(location)
+          } catch (error) {
+            console.error('Failed to get address:', error)
+            const location: Location = {
+              lat,
+              lng,
+              address: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+              name: tRef.current('map.mapSelection')
+            }
+            onLocationSelectRef.current(location)
+          }
+        })
+      } catch (error) {
+        console.error('Failed to load mapbox-gl:', error)
+      }
+    }
+
+    void initMap()
 
     // 清理函数
     return () => {
+      cancelled = true
       if (map.current) {
         map.current.remove()
         map.current = null
       }
     }
-  }, [activeTab, onLocationSelect])
+  }, [activeTab, hasSelectedLocation])
 
   // 处理搜索结果选择
   const handleSearchResultSelect = (location: Location) => {
@@ -235,12 +265,13 @@ export function MapSelector({ onLocationSelect, selectedLocation }: MapSelectorP
         {/* 主内容区域 */}
         {!selectedLocation ? (
           /* 选择区域 */
-          <div className="relative border-2 border-dashed rounded-lg p-8 border-border hover:border-primary/50 transition-colors flex-1 flex flex-col">
-            <div className="space-y-6 h-full flex flex-col">
+          <div className="relative border-2 border-dashed rounded-lg p-8 border-border hover:border-primary/50 transition-colors flex-1 min-h-0 flex flex-col">
+            <div className="space-y-6 h-full min-h-0 flex flex-col">
               {/* 标签页导航 */}
               <div className="bg-gray-100 p-1 rounded-lg">
                 <div className="flex space-x-1">
                   <button
+                    type="button"
                     onClick={() => setActiveTab('search')}
                     className={`flex-1 flex items-center justify-center space-x-2 px-3 py-2 rounded-md text-sm font-medium transition-all duration-200 ${
                       activeTab === 'search'
@@ -252,6 +283,7 @@ export function MapSelector({ onLocationSelect, selectedLocation }: MapSelectorP
                     <span>{t('map.search')}</span>
                   </button>
                   <button
+                    type="button"
                     onClick={() => setActiveTab('map')}
                     className={`flex-1 flex items-center justify-center space-x-2 px-3 py-2 rounded-md text-sm font-medium transition-all duration-200 ${
                       activeTab === 'map'
@@ -263,6 +295,7 @@ export function MapSelector({ onLocationSelect, selectedLocation }: MapSelectorP
                     <span>{t('map.map')}</span>
                   </button>
                   <button
+                    type="button"
                     onClick={() => setActiveTab('location')}
                     className={`flex-1 flex items-center justify-center space-x-2 px-3 py-2 rounded-md text-sm font-medium transition-all duration-200 ${
                       activeTab === 'location'
@@ -277,7 +310,7 @@ export function MapSelector({ onLocationSelect, selectedLocation }: MapSelectorP
               </div>
 
               {/* 标签页内容 */}
-              <div className="flex-1">
+              <div className="flex-1 min-h-0 flex flex-col">
                 {/* 搜索标签页 */}
                 {activeTab === 'search' && (
                   <div className="space-y-4 flex-1 flex flex-col">
@@ -397,14 +430,14 @@ export function MapSelector({ onLocationSelect, selectedLocation }: MapSelectorP
 
                 {/* 地图标签页 */}
                 {activeTab === 'map' && (
-                  <div className="space-y-4 flex-1 flex flex-col">
+                  <div className="space-y-2 flex-1 min-h-0 flex flex-col">
                     {isMapboxConfigured() ? (
                       <div
                         ref={mapContainer}
-                        className="w-full flex-1 rounded-md border border-gray-300"
+                        className="w-full flex-1 min-h-[200px] rounded-md border border-gray-300 overflow-hidden"
                       />
                     ) : (
-                      <div className="w-full flex-1 rounded-md border border-gray-300 flex items-center justify-center bg-gray-50">
+                      <div className="w-full flex-1 min-h-[200px] rounded-md border border-gray-300 flex items-center justify-center bg-gray-50">
                         <div className="text-center text-gray-500">
                           <MapPin className="h-8 w-8 mx-auto mb-2" />
                           <p className="text-sm">{t('map.mapboxRequired')}</p>
@@ -458,8 +491,8 @@ export function MapSelector({ onLocationSelect, selectedLocation }: MapSelectorP
                   <MapPin className="h-12 w-12 text-green-600 mb-3" />
                   <div className="text-center">
                     {(() => {
-                      // 判断地址是否为坐标格式（如 "39.904825, 116.395040"）
-                      const isCoordinateFormat = /^\d+\.\d+,\s*\d+\.\d+$/.test(selectedLocation.address)
+                      // 判断地址是否为坐标格式（如 "39.904825, 116.395040" 或 "-33.868800, 151.209300"）
+                      const isCoordinateFormat = /^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(selectedLocation.address)
                       
                       if (selectedLocation.name && selectedLocation.name !== t('map.mapSelection')) {
                         // 有有效的地点名称
