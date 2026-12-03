@@ -4,16 +4,28 @@ import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { deleteImage } from "@/lib/storage"
 import { AppError, ErrorCode, createErrorResponse, logError } from "@/lib/error-handler"
+import { sanitizeLogMessage } from "@/lib/utils"
 import { Prisma } from "@prisma/client"
+
+function describeImageUrl(imageUrl?: string | null) {
+  const value = typeof imageUrl === 'string' ? imageUrl : ''
+  return {
+    urlType: value.startsWith('data:') ? 'data' : value.startsWith('http') ? 'http' : 'local',
+    urlLength: value.length,
+  }
+}
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  context: { params: Promise<{ id: string }> }
 ) {
-  const { id: imageId } = await params
-  console.log(`[DELETE IMAGE] Starting deletion for image ID: ${imageId}`)
+  let imageId = ''
 
   try {
+    const { id: resolvedImageId } = await context.params
+    imageId = resolvedImageId
+    console.log(`[DELETE IMAGE] Starting deletion for image ID: ${imageId}`)
+
     // 验证用户身份
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {
@@ -57,7 +69,10 @@ export async function DELETE(
       return NextResponse.json(errorResponse, { status: 404 })
     }
 
-    console.log(`[DELETE IMAGE] Image found: ${image.imageUrl}`)
+    console.log('[DELETE IMAGE] Image found:', {
+      imageId,
+      ...describeImageUrl(image.imageUrl),
+    })
 
     // 使用事务确保数据一致性
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
@@ -71,12 +86,22 @@ export async function DELETE(
       try {
         if (image.imageUrl && !image.imageUrl.startsWith('data:') && !image.imageUrl.startsWith('http')) {
           await deleteImage(image.imageUrl)
-          console.log(`[DELETE IMAGE] Physical file deleted: ${image.imageUrl}`)
+          console.log('[DELETE IMAGE] Physical file deleted:', {
+            imageId,
+            ...describeImageUrl(image.imageUrl),
+          })
         } else {
-          console.log(`[DELETE IMAGE] Skipping physical file deletion for URL: ${image.imageUrl}`)
+          console.log('[DELETE IMAGE] Skipping physical file deletion:', {
+            imageId,
+            ...describeImageUrl(image.imageUrl),
+          })
         }
       } catch (fileError) {
-        console.warn(`[DELETE IMAGE] Failed to delete physical file: ${image.imageUrl}`, fileError)
+        console.warn('[DELETE IMAGE] Failed to delete physical file:', {
+          imageId,
+          ...describeImageUrl(image.imageUrl),
+          reason: sanitizeLogMessage(fileError),
+        })
         // 不抛出错误，因为数据库记录已删除
       }
     })
@@ -88,8 +113,12 @@ export async function DELETE(
     })
 
   } catch (error) {
-    console.error(`[DELETE IMAGE] Error deleting image ID: ${imageId}`, error)
-    logError(error as Error, { endpoint: '/api/gallery/[id]', imageId })
+    const safeMessage = sanitizeLogMessage(error)
+    console.error('[DELETE IMAGE] Error deleting image:', {
+      imageId,
+      reason: safeMessage,
+    })
+    logError(new Error(safeMessage), { endpoint: '/api/gallery/[id]', imageId })
     
     if (error instanceof AppError) {
       const errorResponse = createErrorResponse(error, 'zh')
