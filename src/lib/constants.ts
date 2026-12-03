@@ -16,10 +16,10 @@ export const USER_LIMITS = {
 // 📁 文件处理常量
 export const FILE_LIMITS = {
   // 图片文件大小限制（MB）
-  MAX_IMAGE_SIZE_MB: 20,
+  MAX_IMAGE_SIZE_MB: 4,
   
   // 图片文件大小限制（字节）
-  MAX_IMAGE_SIZE_BYTES: 20 * 1024 * 1024,
+  MAX_IMAGE_SIZE_BYTES: 4 * 1024 * 1024,
   
   // 支持的图片格式
   ALLOWED_IMAGE_FORMATS: [

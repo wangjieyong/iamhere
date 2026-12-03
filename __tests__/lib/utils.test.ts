@@ -1,4 +1,9 @@
-import { buildDownloadFilename, resolveGeneratedImageId } from '@/lib/utils'
+import { FILE_LIMITS } from '@/lib/constants'
+import {
+  buildDownloadFilename,
+  resolveGeneratedImageId,
+  validateImageFile,
+} from '@/lib/utils'
 
 describe('buildDownloadFilename', () => {
   const timestamp = 1700000000000
@@ -60,5 +65,38 @@ describe('resolveGeneratedImageId', () => {
     { id: '   ', generatedImage: { id: '   ' } },
   ])('returns null when no valid id exists (%p)', (payload) => {
     expect(resolveGeneratedImageId(payload)).toBeNull()
+  })
+})
+
+describe('validateImageFile', () => {
+  function fileWithSize(type: string, size: number) {
+    const file = new File([new Uint8Array([1])], 'photo.jpg', { type })
+    Object.defineProperty(file, 'size', { value: size, configurable: true })
+    return file
+  }
+
+  it('reports only whitelisted formats when the MIME type is unsupported', () => {
+    const result = validateImageFile(fileWithSize('text/plain', 1))
+
+    expect(result.isValid).toBe(false)
+    expect(result.error).toBe('Only JPG, PNG and WebP files are supported')
+    expect(result.error).not.toContain('HEIC')
+  })
+
+  it('accepts a file exactly at the 4MiB limit', () => {
+    const result = validateImageFile(
+      fileWithSize('image/png', FILE_LIMITS.MAX_IMAGE_SIZE_BYTES)
+    )
+
+    expect(result).toEqual({ isValid: true })
+  })
+
+  it('rejects a file one byte over the 4MiB limit', () => {
+    const result = validateImageFile(
+      fileWithSize('image/png', FILE_LIMITS.MAX_IMAGE_SIZE_BYTES + 1)
+    )
+
+    expect(result.isValid).toBe(false)
+    expect(result.error).toContain('4 MB')
   })
 })

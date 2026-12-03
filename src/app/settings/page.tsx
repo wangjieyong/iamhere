@@ -234,6 +234,7 @@ export default function SettingsPage() {
                   <Badge variant="secondary" className="text-xs">
                     {userProvider === 'twitter' ? t('settings.twitterAccount') : 
                      userProvider === 'google' ? t('settings.googleAccount') : 
+                     userProvider === 'email' ? t('settings.emailAccount') : 
                      t('settings.thirdPartyAccount')}
                   </Badge>
                 </div>

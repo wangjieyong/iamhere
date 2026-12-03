@@ -15,13 +15,10 @@ export async function GET() {
       return NextResponse.json(errorResponse, { status: 401 })
     }
 
-    // 获取用户信息
+    // 校验用户存在：只取最小投影，避免把历史图片与用量载入内存。
     const user = await prisma.user.findUnique({
       where: { id: session.user.id },
-      include: {
-        generatedImages: true,
-        dailyUsage: true,
-      },
+      select: { id: true },
     });
 
     if (!user) {
@@ -30,20 +27,26 @@ export async function GET() {
       return NextResponse.json(errorResponse, { status: 404 })
     }
 
-    // 计算总生成图片数
-    const totalImages = user.generatedImages.length;
+    // 当日区间采用与 /api/generate 写入时一致的本地零点，并使用半开区间。
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const tomorrowStart = new Date(todayStart);
+    tomorrowStart.setDate(tomorrowStart.getDate() + 1);
 
-    // 获取今日使用量
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    
-    const todayUsage = user.dailyUsage.find((usage: { date: Date; count: number }) => {
-      const usageDate = new Date(usage.date);
-      usageDate.setHours(0, 0, 0, 0);
-      return usageDate.getTime() === today.getTime();
-    });
+    const [totalImages, todayUsage] = await Promise.all([
+      prisma.generatedImage.count({
+        where: { userId: session.user.id },
+      }),
+      prisma.dailyUsage.findFirst({
+        where: {
+          userId: session.user.id,
+          date: { gte: todayStart, lt: tomorrowStart },
+        },
+        select: { count: true },
+      }),
+    ]);
 
-    const dailyUsage = todayUsage?.count || 0;
+    const dailyUsage = todayUsage?.count ?? 0;
 
     return NextResponse.json({
       totalImages,

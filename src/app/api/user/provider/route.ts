@@ -20,14 +20,26 @@ export async function GET() {
       select: { provider: true }
     });
 
-    if (!account) {
+    if (account) {
+      return NextResponse.json({
+        provider: account.provider
+      });
+    }
+
+    // 邮箱魔法链接登录不会创建 Account；以 user.email 作为身份依据。
+    const user = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { id: true, email: true },
+    });
+
+    if (!user?.email) {
       const error = new AppError(ErrorCode.UNAUTHORIZED, 'Account not found', 404)
       const errorResponse = createErrorResponse(error, 'zh')
       return NextResponse.json(errorResponse, { status: 404 })
     }
 
     return NextResponse.json({
-      provider: account.provider
+      provider: 'email'
     });
 
   } catch (error: unknown) {
