@@ -79,7 +79,7 @@ describe('validateImageFile', () => {
     const result = validateImageFile(fileWithSize('text/plain', 1))
 
     expect(result.isValid).toBe(false)
-    expect(result.error).toBe('Only JPG, PNG and WebP files are supported')
+    expect(result.error).toBe('Only JPG, PNG, and WebP files are supported')
     expect(result.error).not.toContain('HEIC')
   })
 
