@@ -27,11 +27,10 @@ export interface EmailOptions {
 
 export class EmailService {
   private static instance: EmailService;
-  private fromEmail: string;
 
   private constructor() {
-    // 使用环境变量配置发件人邮箱
-    this.fromEmail = process.env.EMAIL_FROM || 'noreply@snapthere.app';
+    // 发件人地址在每次发送时动态读取 process.env.EMAIL_FROM，
+    // 避免模块加载时固化配置导致运行时修改不生效。
   }
 
   public static getInstance(): EmailService {
@@ -53,8 +52,10 @@ export class EmailService {
         return { success: false, error: message };
       }
 
+      const from = options.from || process.env.EMAIL_FROM || 'noreply@snapthere.app';
+
       const { data, error } = await client.emails.send({
-        from: options.from || this.fromEmail,
+        from,
         to: [options.to],
         subject: options.subject,
         html: options.html,

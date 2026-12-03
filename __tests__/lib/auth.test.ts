@@ -185,6 +185,56 @@ describe('Auth Configuration', () => {
     })
   })
 
+  describe('Redirect Callback Security', () => {
+    const baseUrl = 'https://snapthere.app'
+
+    const callRedirect = async (url: string, base: string = baseUrl) => {
+      const { authOptions } = await import('@/lib/auth')
+      const redirect = authOptions.callbacks?.redirect
+      if (!redirect) throw new Error('redirect callback missing')
+      return redirect({ url, baseUrl: base } as never)
+    }
+
+    it('should prefix baseUrl for relative paths', async () => {
+      const result = await callRedirect('/dashboard?tab=profile')
+      expect(result).toBe(`${baseUrl}/dashboard?tab=profile`)
+    })
+
+    it('should allow same-origin absolute URLs', async () => {
+      const result = await callRedirect('https://snapthere.app/settings')
+      expect(result).toBe('https://snapthere.app/settings')
+    })
+
+    it('should compare origins so trailing-slash baseUrl does not break same-origin check', async () => {
+      const result = await callRedirect('https://snapthere.app/settings', 'https://snapthere.app/')
+      expect(result).toBe('https://snapthere.app/settings')
+    })
+
+    it('should fall back to baseUrl for cross-origin URLs', async () => {
+      const result = await callRedirect('https://attacker.example/steal')
+      expect(result).toBe(baseUrl)
+    })
+
+    it.each([
+      'not a url',
+      'http://',
+      'https://',
+      '%%%',
+      '://missing-scheme',
+      '',
+    ])('should safely fall back to baseUrl for malformed URL %j without throwing', async (url) => {
+      await expect(callRedirect(url)).resolves.toBe(baseUrl)
+    })
+
+    it('should fall back to baseUrl for non-HTTP(S) protocols', async () => {
+      const javascriptResult = await callRedirect('javascript:alert(1)')
+      expect(javascriptResult).toBe(baseUrl)
+
+      const dataResult = await callRedirect('data:text/html,<script>1</script>')
+      expect(dataResult).toBe(baseUrl)
+    })
+  })
+
   describe('Callback Functions', () => {
     it('should handle JWT callback logic', async () => {
       const { authOptions } = await import('@/lib/auth')

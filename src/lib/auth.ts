@@ -98,7 +98,6 @@ export function buildAuthProviders(
 
 export const authOptions = {
   adapter: PrismaAdapter(prisma),
-  trustHost: true, // 信任Vercel的主机配置
   providers: buildAuthProviders(),
   session: { strategy: "jwt" as const },
   callbacks: {
@@ -116,8 +115,20 @@ export const authOptions = {
     async redirect({ url, baseUrl }: any) {
       // 如果url是相对路径，使用baseUrl
       if (url.startsWith("/")) return `${baseUrl}${url}`
-      // 如果url是同域名，允许重定向
-      else if (new URL(url).origin === baseUrl) return url
+      // 绝对 URL：仅当协议为 HTTP(S) 且与 baseUrl 同源时放行；
+      // 畸形 URL、非法协议或跨源一律安全回退 baseUrl，不抛出异常。
+      try {
+        const parsedUrl = new URL(url)
+        const parsedBaseUrl = new URL(baseUrl)
+        if (
+          (parsedUrl.protocol === "http:" || parsedUrl.protocol === "https:") &&
+          parsedUrl.origin === parsedBaseUrl.origin
+        ) {
+          return url
+        }
+      } catch {
+        // new URL(url) 解析失败（畸形 callbackUrl）：安全回退
+      }
       // 否则重定向到首页
       return baseUrl
     },

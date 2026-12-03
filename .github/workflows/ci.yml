@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: Type, Test, Deploy-Guard & Build
+    runs-on: ubuntu-latest
+    env:
+      # 仅供 CI 使用的非敏感占位值，与 .env.example 的键名保持一致。
+      # 禁止在此写入任何真实密钥、令牌或真实 OAuth Client ID。
+      NEXT_TELEMETRY_DISABLED: '1'
+      REQUIRE_PROD_DOMAIN: 'true'
+      NEXTAUTH_URL: https://snapthere.app
+      NEXT_PUBLIC_BASE_URL: https://snapthere.app
+      EMAIL_FROM: noreply@snapthere.app
+      DATABASE_URL: postgresql://ci_user:ci_password@localhost:5432/ci_placeholder?schema=public
+      NEXTAUTH_SECRET: ci-placeholder-nextauth-secret
+      GOOGLE_CLIENT_ID: ci-placeholder-google-client-id
+      GOOGLE_CLIENT_SECRET: ci-placeholder-google-client-secret
+      GOOGLE_AI_API_KEY: ci-placeholder-google-ai-api-key
+      NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN: ci-placeholder-mapbox-token
+      ENABLE_TWITTER_AUTH: 'false'
+      NEXT_PUBLIC_ENABLE_TWITTER_AUTH: 'false'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      # 门禁 1：干净安装（lockfile 必须同步）
+      - name: Install dependencies (npm ci)
+        run: npm ci
+
+      # 门禁 2：TypeScript 类型检查零错误
+      - name: Type check (tsc --noEmit)
+        run: npx tsc --noEmit
+
+      # 门禁 3：单元测试
+      - name: Unit tests (jest --ci)
+        run: npm test -- --ci
+
+      # 门禁 4：部署前守卫（必要文件/依赖/环境变量与生产域名断言）
+      - name: Pre-deploy checks
+        run: npm run pre-deploy
+
+      # 门禁 5：生产构建（内部再次触发 prebuild -> pre-deploy，属预期的重复防线）
+      - name: Production build
+        run: npm run build
+
+      # 门禁 6：旧域零残留断言（独立于 pre-deploy 的最终防线）
+      # 旧域常量由片段拼接，避免 workflow 自身包含连续旧域字面量而误报。
+      - name: Assert stale domain has zero references
+        run: |
+          set -uo pipefail
+          OLD_DOMAIN="snap""here.app"
+          set +e
+          HITS="$(git grep -I -l -F "$OLD_DOMAIN" -- . \
+            ':(exclude)node_modules' ':(exclude).next' \
+            ':(exclude)coverage' ':(exclude).vercel')"
+          STATUS=$?
+          set -e
+          if [ "$STATUS" -gt 1 ]; then
+            echo "::error::git grep 执行失败（exit $STATUS）"
+            exit 1
+          fi
+          if [ "$STATUS" -eq 0 ] && [ -n "$HITS" ]; then
+            echo "::error::发现旧域引用，合入前必须清理："
+            echo "$HITS"
+            exit 1
+          fi
+          echo "✅ 旧域引用数: 0"

@@ -23,7 +23,6 @@ const customJestConfig = {
   // Mock problematic modules
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
-    '^@auth/prisma-adapter$': '<rootDir>/__tests__/__mocks__/@auth/prisma-adapter.js',
   },
 }
 
