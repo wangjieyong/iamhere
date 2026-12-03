@@ -1,175 +1,419 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef, useCallback } from "react"
 import { useSession } from "next-auth/react"
 import { useRouter } from "next/navigation"
-import { Camera, Download, Share2, Trash2, ArrowLeft, Plus, MapPin } from "lucide-react"
+import {
+  Camera,
+  Download,
+  Share2,
+  Trash2,
+  ArrowLeft,
+  Plus,
+  MapPin,
+  AlertCircle,
+  RefreshCw,
+} from "lucide-react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Loading } from "@/components/ui/loading"
 import { UserAvatar } from "@/components/ui/user-avatar"
 import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { useTranslation } from "@/hooks/use-translation"
+import { GALLERY_CONFIG } from "@/lib/constants"
+import {
+  cn,
+  extractApiErrorMessage,
+  getExtensionFromContentType,
+  mergeUniqueById,
+} from "@/lib/utils"
 
-interface GeneratedImage {
+export interface GeneratedImage {
   id: string
   imageUrl: string
+  thumbnailUrl?: string
   prompt: string
   location: string
-  locationLat: number
-  locationLng: number
+  locationLat: number | null
+  locationLng: number | null
   createdAt: string
+}
+
+interface GalleryApiResponse {
+  images?: GeneratedImage[]
+  total?: number
+  page?: number
+  limit?: number
+  totalPages?: number
+  hasMore?: boolean
+}
+
+const PAGE_LIMIT = GALLERY_CONFIG.PAGINATION.DEFAULT_LIMIT
+const SKELETON_CARD_COUNT = 8
+
+interface GalleryImageCardProps {
+  image: GeneratedImage
+  isDeleting: boolean
+  altPrefix: string
+  downloadTitle: string
+  shareTitle: string
+  deleteTitle: string
+  onSelect: (image: GeneratedImage) => void
+  onDownload: (image: GeneratedImage) => void
+  onShare: (image: GeneratedImage) => void
+  onDelete: (image: GeneratedImage) => void
+}
+
+function GalleryImageCard({
+  image,
+  isDeleting,
+  altPrefix,
+  downloadTitle,
+  shareTitle,
+  deleteTitle,
+  onSelect,
+  onDownload,
+  onShare,
+  onDelete,
+}: GalleryImageCardProps) {
+  const displaySrc = image.thumbnailUrl || image.imageUrl
+  const [isImageLoaded, setIsImageLoaded] = useState(false)
+  const imgRef = useRef<HTMLImageElement | null>(null)
+
+  useEffect(() => {
+    const imgEl = imgRef.current
+    if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+      setIsImageLoaded(true)
+    } else {
+      setIsImageLoaded(false)
+    }
+  }, [displaySrc])
+
+  return (
+    <div className="group relative bg-card rounded-lg overflow-hidden border border-border hover:shadow-lg transition-all duration-200">
+      {/* 缩略图与单图加载过渡占位 */}
+      <div
+        className="relative aspect-square bg-accent overflow-hidden cursor-pointer"
+        onClick={() => onSelect(image)}
+      >
+        {!isImageLoaded && (
+          <div
+            data-testid={`image-placeholder-${image.id}`}
+            aria-hidden="true"
+            className="absolute inset-0 bg-muted animate-pulse"
+          />
+        )}
+        {/* eslint-disable-next-line @next/next/no-img-element -- 图库缩略图支持受保护流接口与任意外链 */}
+        <img
+          ref={imgRef}
+          src={displaySrc}
+          alt={`${altPrefix} - ${image.location}`}
+          loading="lazy"
+          decoding="async"
+          onLoad={() => setIsImageLoaded(true)}
+          onError={() => setIsImageLoaded(true)}
+          className={cn(
+            "w-full h-full object-cover group-hover:scale-105 transition-all duration-300",
+            isImageLoaded ? "opacity-100" : "opacity-0"
+          )}
+        />
+      </div>
+
+      {/* 卡片元信息 */}
+      <div className="p-4">
+        <div className="flex items-start space-x-2 mb-3">
+          <MapPin className="h-4 w-4 text-primary mt-0.5 flex-shrink-0" />
+          <p className="text-sm font-medium truncate">{image.location}</p>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {new Date(image.createdAt).toLocaleDateString()}
+        </p>
+      </div>
+
+      {/* 悬浮操作按钮 */}
+      <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity">
+        <div className="flex space-x-1">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onDownload(image)
+            }}
+            className="p-2 bg-background/80 hover:bg-background rounded-full"
+            title={downloadTitle}
+          >
+            <Download className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onShare(image)
+            }}
+            className="p-2 bg-background/80 hover:bg-background rounded-full"
+            title={shareTitle}
+          >
+            <Share2 className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onDelete(image)
+            }}
+            disabled={isDeleting}
+            className="p-2 bg-background/80 hover:bg-background rounded-full text-destructive"
+            title={deleteTitle}
+          >
+            {isDeleting ? (
+              <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
+            ) : (
+              <Trash2 className="h-4 w-4" />
+            )}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
 }
 
 export default function GalleryPage() {
   const { data: session, status } = useSession()
   const router = useRouter()
   const { t } = useTranslation()
-  
+
   const [images, setImages] = useState<GeneratedImage[]>([])
-  const [isLoading, setIsLoading] = useState(true)
+  const [total, setTotal] = useState(0)
+  const [currentPage, setCurrentPage] = useState(1)
+  const [hasMore, setHasMore] = useState(false)
+  const [isInitialLoading, setIsInitialLoading] = useState(true)
+  const [isLoadingMore, setIsLoadingMore] = useState(false)
+  const [hasInitialError, setHasInitialError] = useState(false)
+  const [hasLoadMoreError, setHasLoadMoreError] = useState(false)
   const [selectedImage, setSelectedImage] = useState<GeneratedImage | null>(null)
   const [isDeleting, setIsDeleting] = useState<string | null>(null)
   const { showConfirm, ConfirmDialog } = useConfirmDialog()
 
-  // 处理认证状态
+  const activeRequestIdRef = useRef(0)
+  const isMountedRef = useRef(true)
+
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
+
+  // 处理未登录跳转
   useEffect(() => {
     if (status === "unauthenticated") {
       router.push("/auth/signin")
     }
   }, [status, router])
 
-  // 获取用户图片
-  useEffect(() => {
-    const fetchImages = async () => {
-      try {
-        const response = await fetch("/api/gallery")
-        if (response.ok) {
-          const data = await response.json()
-          setImages(data.images)
+  const fetchGalleryPage = useCallback(async (targetPage: number, append: boolean) => {
+    const requestId = ++activeRequestIdRef.current
+
+    if (append) {
+      setIsLoadingMore(true)
+      setHasLoadMoreError(false)
+    } else {
+      setIsInitialLoading(true)
+      setHasInitialError(false)
+      setHasLoadMoreError(false)
+    }
+
+    try {
+      const response = await fetch(
+        `/api/gallery?page=${targetPage}&limit=${PAGE_LIMIT}`
+      )
+
+      if (!response.ok) {
+        throw new Error(`Gallery fetch failed with status ${response.status}`)
+      }
+
+      const data: GalleryApiResponse = await response.json()
+      if (!isMountedRef.current || requestId !== activeRequestIdRef.current) {
+        return
+      }
+
+      const incomingImages = Array.isArray(data.images) ? data.images : []
+      const resolvedTotal =
+        typeof data.total === "number" ? data.total : incomingImages.length
+      const resolvedPage =
+        typeof data.page === "number" ? data.page : targetPage
+      const resolvedHasMore =
+        typeof data.hasMore === "boolean"
+          ? data.hasMore
+          : resolvedPage * PAGE_LIMIT < resolvedTotal
+
+      setImages((prev) =>
+        append ? mergeUniqueById(prev, incomingImages) : mergeUniqueById([], incomingImages)
+      )
+      setTotal(resolvedTotal)
+      setCurrentPage(resolvedPage)
+      setHasMore(resolvedHasMore)
+    } catch (error) {
+      console.error("Failed to fetch images:", error)
+      if (!isMountedRef.current || requestId !== activeRequestIdRef.current) {
+        return
+      }
+
+      if (append) {
+        setHasLoadMoreError(true)
+      } else {
+        setHasInitialError(true)
+      }
+    } finally {
+      if (isMountedRef.current && requestId === activeRequestIdRef.current) {
+        if (append) {
+          setIsLoadingMore(false)
+        } else {
+          setIsInitialLoading(false)
         }
-      } catch (error) {
-        console.error("Failed to fetch images:", error)
-      } finally {
-        setIsLoading(false)
       }
     }
+  }, [])
 
-    if (session) {
-      fetchImages()
+  const isAuthenticated = status === "authenticated" || Boolean(session)
+
+  // 登录就绪后拉取首屏数据（依赖布尔态避免 session 引用刷新导致重复重置）
+  useEffect(() => {
+    if (isAuthenticated) {
+      fetchGalleryPage(1, false)
     }
-  }, [session])
+  }, [isAuthenticated, fetchGalleryPage])
 
-  // 如果未登录，显示加载状态
   if (status === "loading") {
-    return <Loading text={t('gallery.loading')} />
+    return <Loading text={t("gallery.loading")} />
   }
 
   if (status === "unauthenticated") {
-    return <Loading text={t('gallery.redirecting')} />
+    return <Loading text={t("gallery.redirecting")} />
+  }
+
+  const handleLoadMore = () => {
+    if (isLoadingMore) return
+    fetchGalleryPage(currentPage + 1, true)
+  }
+
+  const handleRetryInitial = () => {
+    fetchGalleryPage(1, false)
   }
 
   const handleDownload = async (image: GeneratedImage) => {
     try {
       const response = await fetch(image.imageUrl)
+      if (!response.ok) {
+        throw new Error(`Download failed with status ${response.status}`)
+      }
       const blob = await response.blob()
+      const contentType = response.headers?.get?.("content-type") || blob.type
+      const ext = getExtensionFromContentType(contentType)
       const url = window.URL.createObjectURL(blob)
       const a = document.createElement("a")
       a.href = url
-      a.download = `snaphere-${image.id}.jpg`
+      a.download = `snaphere-${image.id}.${ext}`
       document.body.appendChild(a)
       a.click()
       window.URL.revokeObjectURL(url)
       document.body.removeChild(a)
     } catch (error) {
       console.error("Download error:", error)
+      alert(t("gallery.downloadFailed"))
     }
   }
 
   const handleShare = async (image: GeneratedImage) => {
-    if (navigator.share) {
+    const shareUrl = `${window.location.origin}/gallery/${image.id}`
+
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
       try {
         await navigator.share({
-          title: t('gallery.shareTitle'),
-          text: `${t('gallery.shareText')} ${image.location}`,
-          url: `${window.location.origin}/gallery/${image.id}`,
+          title: t("gallery.shareTitle"),
+          text: `${t("gallery.shareText")} ${image.location}`,
+          url: shareUrl,
         })
       } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") {
+          return
+        }
         console.error("Share error:", error)
       }
-    } else {
-      // 复制链接到剪贴板
-      navigator.clipboard.writeText(`${window.location.origin}/gallery/${image.id}`)
-      alert(t('gallery.linkCopied'))
+      return
+    }
+
+    try {
+      if (!navigator?.clipboard?.writeText) {
+        throw new Error("Clipboard API unavailable")
+      }
+      await navigator.clipboard.writeText(shareUrl)
+      alert(t("gallery.linkCopied"))
+    } catch (error) {
+      console.error("Clipboard error:", error)
+      alert(t("gallery.copyLinkFailed"))
     }
   }
 
   const handleDelete = async (image: GeneratedImage) => {
     showConfirm({
-      title: t('gallery.deleteTitle'),
-      message: t('gallery.deleteMessage'),
-      confirmText: t('gallery.deleteConfirm'),
-      cancelText: t('gallery.deleteCancel'),
+      title: t("gallery.deleteTitle"),
+      message: t("gallery.deleteMessage"),
+      confirmText: t("gallery.deleteConfirm"),
+      cancelText: t("gallery.deleteCancel"),
       variant: "destructive",
       onConfirm: async () => {
         setIsDeleting(image.id)
         try {
-          console.log(`[FRONTEND] Starting deletion for image: ${image.id}`)
-          
           const response = await fetch(`/api/gallery/${image.id}`, {
             method: "DELETE",
           })
 
-          const data = await response.json()
-          console.log(`[FRONTEND] Delete response:`, data)
+          let data: unknown = null
+          try {
+            data = await response.json()
+          } catch {
+            data = null
+          }
 
           if (response.ok) {
-            // 成功删除
-            setImages(images.filter(img => img.id !== image.id))
-            setSelectedImage(null)
-            console.log(`[FRONTEND] Image ${image.id} deleted successfully`)
-            
-            // 显示成功消息
-            if (data.message) {
-              // 可以添加一个成功提示组件，这里暂时用console.log
-              console.log(`[FRONTEND] Success: ${data.message}`)
-            }
+            setImages((prev) => prev.filter((img) => img.id !== image.id))
+            setTotal((prev) => Math.max(0, prev - 1))
+            setSelectedImage((prev) => (prev?.id === image.id ? null : prev))
           } else {
-            // 处理不同的错误状态
-            let errorMessage = t('gallery.deleteFailed')
-            
+            const extractedError = extractApiErrorMessage(data)
+            let errorMessage = t("gallery.deleteFailed")
+
             if (response.status === 401) {
-              errorMessage = t('gallery.deleteLoginRequired')
+              errorMessage = extractedError || t("gallery.deleteLoginRequired")
             } else if (response.status === 404) {
-              errorMessage = data.error || t('gallery.imageNotFound')
+              errorMessage = extractedError || t("gallery.imageNotFound")
             } else if (response.status === 500) {
-              errorMessage = data.error || t('error.serverError')
-            } else if (data.error) {
-              errorMessage = data.error
+              errorMessage = extractedError || t("error.serverError")
+            } else if (extractedError) {
+              errorMessage = extractedError
             }
-            
-            console.error(`[FRONTEND] Delete failed with status ${response.status}:`, data)
+
+            console.error(
+              `[FRONTEND] Delete failed with status ${response.status}:`,
+              data
+            )
             alert(errorMessage)
           }
         } catch (error) {
           console.error(`[FRONTEND] Delete error for image ${image.id}:`, error)
-          
-          // 网络错误或其他异常
-          let errorMessage = t('gallery.deleteNetworkError')
-          if (error instanceof Error) {
-            errorMessage = `${t('gallery.deleteFailed')}: ${error.message}`
+
+          let errorMessage = t("gallery.deleteNetworkError")
+          if (error instanceof Error && error.message) {
+            errorMessage = `${t("gallery.deleteFailed")}: ${error.message}`
           }
-          
+
           alert(errorMessage)
         } finally {
           setIsDeleting(null)
         }
-      }
+      },
     })
-  }
-
-  if (isLoading) {
-    return <Loading text={t('gallery.loadingGallery')} />
   }
 
   return (
@@ -180,11 +424,11 @@ export default function GalleryPage() {
           <div className="flex items-center space-x-4">
             <Link href="/" className="flex items-center space-x-2">
               <ArrowLeft className="h-5 w-5" />
-              <span className="text-sm">{t('gallery.backToHome')}</span>
+              <span className="text-sm">{t("gallery.backToHome")}</span>
             </Link>
             <div className="flex items-center space-x-2">
               <Camera className="h-6 w-6 text-primary" />
-              <span className="font-semibold text-lg">{t('gallery.myGallery')}</span>
+              <span className="font-semibold text-lg">{t("gallery.myGallery")}</span>
             </div>
           </div>
           <div className="flex items-center space-x-4">
@@ -194,140 +438,160 @@ export default function GalleryPage() {
       </header>
 
       <div className="container mx-auto px-4 py-8">
-        {images.length === 0 ? (
+        {isInitialLoading ? (
+          /* 首屏卡片网格骨架屏 */
+          <div data-testid="gallery-skeleton" aria-busy="true">
+            <div className="mb-8 space-y-3">
+              <div className="h-9 w-56 rounded-md bg-muted animate-pulse" />
+              <div className="h-5 w-32 rounded-md bg-muted animate-pulse" />
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+              {Array.from({ length: SKELETON_CARD_COUNT }).map((_, index) => (
+                <div
+                  key={index}
+                  className="bg-card rounded-lg overflow-hidden border border-border"
+                >
+                  <div className="aspect-square bg-muted animate-pulse" />
+                  <div className="p-4 space-y-2">
+                    <div className="h-4 w-3/4 rounded bg-muted animate-pulse" />
+                    <div className="h-3 w-1/3 rounded bg-muted animate-pulse" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : hasInitialError ? (
+          /* 首屏错误态与重试（不误显为空状态） */
+          <div
+            role="alert"
+            data-testid="gallery-initial-error"
+            className="text-center py-16"
+          >
+            <div className="max-w-md mx-auto">
+              <div className="p-6 bg-destructive/10 rounded-full w-20 h-20 mx-auto mb-6 flex items-center justify-center">
+                <AlertCircle className="h-10 w-10 text-destructive" />
+              </div>
+              <p className="text-base font-medium mb-6">{t("gallery.loadFailed")}</p>
+              <Button onClick={handleRetryInitial} variant="outline">
+                <RefreshCw className="h-4 w-4 mr-2" />
+                {t("gallery.retry")}
+              </Button>
+            </div>
+          </div>
+        ) : images.length === 0 ? (
           /* 空状态 */
           <div className="text-center py-16">
             <div className="max-w-md mx-auto">
               <div className="p-6 bg-accent/50 rounded-full w-24 h-24 mx-auto mb-6 flex items-center justify-center">
                 <Camera className="h-12 w-12 text-muted-foreground" />
               </div>
-              <h2 className="text-2xl font-semibold mb-4">{t('gallery.noWorks')}</h2>
+              <h2 className="text-2xl font-semibold mb-4">{t("gallery.noWorks")}</h2>
               <p className="text-muted-foreground mb-8">
-                {t('gallery.startFirstCreation')}
+                {t("gallery.startFirstCreation")}
               </p>
               <Link href="/create">
                 <Button size="lg">
                   <Plus className="h-5 w-5 mr-2" />
-                  {t('gallery.startCreating')}
+                  {t("gallery.startCreating")}
                 </Button>
               </Link>
             </div>
           </div>
         ) : (
-          /* 图片网格 */
+          /* 图片网格与加载更多 */
           <div>
             <div className="flex items-center justify-between mb-8">
               <div>
-                <h1 className="text-3xl font-bold">{t('gallery.myAIWorks')}</h1>
+                <h1 className="text-3xl font-bold">{t("gallery.myAIWorks")}</h1>
                 <p className="text-muted-foreground mt-2">
-                  {t('gallery.totalWorks')} {images.length} {t('gallery.worksUnit')}
+                  {t("gallery.totalWorks")} {total} {t("gallery.worksUnit")}
                 </p>
               </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
               {images.map((image) => (
-                <div
+                <GalleryImageCard
                   key={image.id}
-                  className="group relative bg-card rounded-lg overflow-hidden border border-border hover:shadow-lg transition-all duration-200"
-                >
-                  {/* 图片 */}
-                  <div 
-                    className="aspect-square bg-accent cursor-pointer"
-                    onClick={() => setSelectedImage(image)}
-                  >
-                    <img
-                      src={image.imageUrl}
-                      alt={`${t('gallery.aiGeneratedImage')} - ${image.location}`}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                    />
-                  </div>
-
-                  {/* 信息 */}
-                  <div className="p-4">
-                    <div className="flex items-start space-x-2 mb-3">
-                      <MapPin className="h-4 w-4 text-primary mt-0.5 flex-shrink-0" />
-                      <p className="text-sm font-medium truncate">
-                        {image.location}
-                      </p>
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      {new Date(image.createdAt).toLocaleDateString()}
-                    </p>
-                  </div>
-
-                  {/* 操作按钮 */}
-                  <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <div className="flex space-x-1">
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          handleDownload(image)
-                        }}
-                        className="p-2 bg-background/80 hover:bg-background rounded-full"
-                        title={t('gallery.download')}
-                      >
-                        <Download className="h-4 w-4" />
-                      </button>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          handleShare(image)
-                        }}
-                        className="p-2 bg-background/80 hover:bg-background rounded-full"
-                        title={t('gallery.share')}
-                      >
-                        <Share2 className="h-4 w-4" />
-                      </button>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          handleDelete(image)
-                        }}
-                        disabled={isDeleting === image.id}
-                        className="p-2 bg-background/80 hover:bg-background rounded-full text-destructive"
-                        title={t('gallery.delete')}
-                      >
-                        {isDeleting === image.id ? (
-                          <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                        ) : (
-                          <Trash2 className="h-4 w-4" />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                </div>
+                  image={image}
+                  isDeleting={isDeleting === image.id}
+                  altPrefix={t("gallery.aiGeneratedImage")}
+                  downloadTitle={t("gallery.download")}
+                  shareTitle={t("gallery.share")}
+                  deleteTitle={t("gallery.delete")}
+                  onSelect={setSelectedImage}
+                  onDownload={handleDownload}
+                  onShare={handleShare}
+                  onDelete={handleDelete}
+                />
               ))}
+            </div>
+
+            {/* 底部加载更多或翻页错误重试 */}
+            <div className="mt-10 flex flex-col items-center justify-center">
+              {hasLoadMoreError ? (
+                <div
+                  role="alert"
+                  data-testid="gallery-load-more-error"
+                  className="flex flex-col items-center space-y-3"
+                >
+                  <p className="text-sm text-destructive">
+                    {t("gallery.loadMoreFailed")}
+                  </p>
+                  <Button
+                    onClick={handleLoadMore}
+                    variant="outline"
+                    disabled={isLoadingMore}
+                  >
+                    <RefreshCw className="h-4 w-4 mr-2" />
+                    {t("gallery.retry")}
+                  </Button>
+                </div>
+              ) : hasMore ? (
+                <Button
+                  onClick={handleLoadMore}
+                  variant="outline"
+                  size="lg"
+                  disabled={isLoadingMore}
+                >
+                  {isLoadingMore ? t("gallery.loadingMore") : t("gallery.loadMore")}
+                </Button>
+              ) : null}
             </div>
           </div>
         )}
       </div>
 
-      {/* 图片详情模态框 */}
+      {/* 图片详情模态框（使用原图 imageUrl） */}
       {selectedImage && (
-        <div 
+        <div
           className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4"
           onClick={() => setSelectedImage(null)}
         >
-          <div 
+          <div
             className="max-w-4xl w-full bg-background rounded-lg overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex flex-col lg:flex-row">
-              {/* 图片 */}
+              {/* 原图展示 */}
               <div className="lg:w-2/3">
+                {/* eslint-disable-next-line @next/next/no-img-element -- 详情弹窗展示原图流或外链 */}
                 <img
                   src={selectedImage.imageUrl}
-                  alt={`${t('gallery.aiGeneratedImage')} - ${selectedImage.location}`}
+                  alt={`${t("gallery.aiGeneratedImage")} - ${selectedImage.location}`}
                   className="w-full h-auto"
                 />
               </div>
 
-              {/* 详情 */}
+              {/* 详情与操作 */}
               <div className="lg:w-1/3 p-6">
                 <div className="flex items-center justify-between mb-4">
-                  <h3 className="text-lg font-semibold">{t('gallery.workDetails')}</h3>
+                  <h3 className="text-lg font-semibold">
+                    {t("gallery.workDetails")}
+                  </h3>
                   <button
+                    type="button"
+                    aria-label={t("ui.close")}
                     onClick={() => setSelectedImage(null)}
                     className="p-1 hover:bg-accent rounded"
                   >
@@ -337,18 +601,28 @@ export default function GalleryPage() {
 
                 <div className="space-y-4">
                   <div>
-                    <label className="text-sm font-medium text-muted-foreground">{t('gallery.location')}</label>
+                    <label className="text-sm font-medium text-muted-foreground">
+                      {t("gallery.location")}
+                    </label>
                     <p className="text-sm">{selectedImage.location}</p>
                   </div>
 
                   <div>
-                    <label className="text-sm font-medium text-muted-foreground">{t('gallery.creationTime')}</label>
-                    <p className="text-sm">{new Date(selectedImage.createdAt).toLocaleString()}</p>
+                    <label className="text-sm font-medium text-muted-foreground">
+                      {t("gallery.creationTime")}
+                    </label>
+                    <p className="text-sm">
+                      {new Date(selectedImage.createdAt).toLocaleString()}
+                    </p>
                   </div>
 
                   <div>
-                    <label className="text-sm font-medium text-muted-foreground">{t('gallery.aiPrompt')}</label>
-                    <p className="text-sm text-muted-foreground">{selectedImage.prompt}</p>
+                    <label className="text-sm font-medium text-muted-foreground">
+                      {t("gallery.aiPrompt")}
+                    </label>
+                    <p className="text-sm text-muted-foreground">
+                      {selectedImage.prompt}
+                    </p>
                   </div>
 
                   <div className="flex space-x-2 pt-4">
@@ -359,7 +633,7 @@ export default function GalleryPage() {
                       className="flex-1"
                     >
                       <Download className="h-4 w-4 mr-2" />
-                      {t('gallery.download')}
+                      {t("gallery.download")}
                     </Button>
                     <Button
                       onClick={() => handleShare(selectedImage)}
@@ -368,7 +642,7 @@ export default function GalleryPage() {
                       className="flex-1"
                     >
                       <Share2 className="h-4 w-4 mr-2" />
-                      {t('gallery.share')}
+                      {t("gallery.share")}
                     </Button>
                   </div>
                 </div>

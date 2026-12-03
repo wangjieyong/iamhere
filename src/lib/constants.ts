@@ -173,6 +173,32 @@ export const BREAKPOINTS = {
   '2XL': 1536,
 } as const;
 
+// 🖼️ 图库分页与图片流配置常量
+export const GALLERY_CONFIG = {
+  // 分页配置
+  PAGINATION: {
+    DEFAULT_PAGE: 1,
+    DEFAULT_LIMIT: 12,
+    MAX_LIMIT: 24,
+  },
+
+  // 二进制图片流与缩略图配置
+  IMAGE_STREAM: {
+    DEFAULT_THUMBNAIL_WIDTH: 480,
+    ALLOWED_WIDTHS: [480, 800] as const,
+    WEBP_QUALITY: 80,
+    CACHE_MAX_AGE_SECONDS: 31536000, // 1年强缓存 (immutable)
+    FALLBACK_CACHE_MAX_AGE_SECONDS: 300, // 5分钟降级缓存
+    ALLOWED_MIME_TYPES: [
+      'image/png',
+      'image/jpeg',
+      'image/webp',
+      'image/gif',
+      'image/avif',
+    ] as const,
+  },
+} as const;
+
 // 🎯 业务常量聚合导出
 export const BUSINESS_CONSTANTS = {
   USER_LIMITS,
@@ -185,6 +211,7 @@ export const BUSINESS_CONSTANTS = {
   MONITORING_CONFIG,
   SECURITY_CONFIG,
   BREAKPOINTS,
+  GALLERY_CONFIG,
 } as const;
 
 // 类型导出
@@ -198,6 +225,7 @@ export type SearchConfig = typeof SEARCH_CONFIG;
 export type MonitoringConfig = typeof MONITORING_CONFIG;
 export type SecurityConfig = typeof SECURITY_CONFIG;
 export type Breakpoints = typeof BREAKPOINTS;
+export type GalleryConfig = typeof GALLERY_CONFIG;
 export type BusinessConstants = typeof BUSINESS_CONSTANTS;
 
 // 默认导出

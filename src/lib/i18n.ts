@@ -105,6 +105,13 @@ const translations: Translations = {
     'gallery.deleteSuccess': '图片删除成功',
     'gallery.empty': '还没有创作作品',
     'gallery.emptyDesc': '快去创作你的第一张AI旅行照片吧！',
+    'gallery.loadMore': '加载更多',
+    'gallery.loadingMore': '正在加载更多...',
+    'gallery.loadFailed': '图库加载失败，请重试',
+    'gallery.loadMoreFailed': '加载更多图片失败，请重试',
+    'gallery.retry': '重试',
+    'gallery.copyLinkFailed': '复制链接失败，请手动复制地址',
+    'gallery.downloadFailed': '下载图片失败，请稍后重试',
     
     // 登录页面
     'signin.title': '欢迎回来',
@@ -383,6 +390,13 @@ const translations: Translations = {
     'gallery.deleteSuccess': 'Photo deleted successfully',
     'gallery.empty': 'No creations yet',
     'gallery.emptyDesc': 'Go create your first AI travel photo!',
+    'gallery.loadMore': 'Load More',
+    'gallery.loadingMore': 'Loading more...',
+    'gallery.loadFailed': 'Failed to load gallery. Please try again.',
+    'gallery.loadMoreFailed': 'Failed to load more photos. Please try again.',
+    'gallery.retry': 'Retry',
+    'gallery.copyLinkFailed': 'Failed to copy link. Please copy it manually.',
+    'gallery.downloadFailed': 'Failed to download image. Please try again.',
     
     // Sign in page
     'signin.title': 'Welcome Back',
