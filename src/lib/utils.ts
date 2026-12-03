@@ -27,7 +27,7 @@ export function validateImageFile(file: File): { isValid: boolean; error?: strin
   if (!allowedFormats.includes(file.type)) {
     return {
       isValid: false,
-      error: 'Only JPG, PNG and WebP files are supported'
+      error: 'Only JPG, PNG, and WebP files are supported'
     }
   }
   
