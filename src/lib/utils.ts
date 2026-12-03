@@ -23,10 +23,11 @@ export function formatFileSize(bytes: number): string {
 }
 
 export function validateImageFile(file: File): { isValid: boolean; error?: string } {
-  if (!FILE_LIMITS.ALLOWED_IMAGE_FORMATS.includes(file.type as any)) {
+  const allowedFormats: readonly string[] = FILE_LIMITS.ALLOWED_IMAGE_FORMATS
+  if (!allowedFormats.includes(file.type)) {
     return {
       isValid: false,
-      error: 'Only JPG, PNG, WebP, and HEIC files are supported'
+      error: 'Only JPG, PNG and WebP files are supported'
     }
   }
   

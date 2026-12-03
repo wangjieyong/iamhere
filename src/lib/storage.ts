@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid'
 import { promises as fs } from 'fs'
 import path from 'path'
+import { AppError, ErrorCode } from './error-handler'
 
 // 存储配置接口
 export interface StorageConfig {
@@ -42,28 +43,41 @@ export function getStorageConfig(): StorageConfig {
   return config
 }
 
-// 云存储上传函数（占位符）
+/**
+ * 对象存储适配器契约，供 Cloudinary / S3 / R2 / Vercel Blob 等实现接入。
+ * - upload：上传二进制并返回可持久化的图片 URL，命名与去重由实现负责。
+ * - delete：仅删除该适配器自己管理的对象，不得误删其他适配器或本地文件。
+ * 未实现外部适配器时必须显式 fail fast，禁止静默降级或写入本地只读磁盘。
+ */
+export interface StorageAdapter {
+  upload(imageBuffer: Buffer, fileName: string, mimeType: string): Promise<string>
+  delete(imageUrl: string): Promise<void>
+}
+
+// 云存储上传函数（占位符）：未接入真实适配器前必须显式失败。
 async function uploadToCloudinary(
-  imageBuffer: Buffer,
-  fileName: string,
-  config: NonNullable<StorageConfig['cloudinary']>
+  _imageBuffer: Buffer,
+  _fileName: string,
+  _config: NonNullable<StorageConfig['cloudinary']>
 ): Promise<string> {
-  // 在生产环境中，这里会实现真正的Cloudinary上传
-  // 目前返回本地存储路径作为占位符
-  console.log('Cloudinary upload placeholder - using local storage instead', config.cloudName)
-  return uploadToLocal(imageBuffer, fileName)
+  throw new AppError(
+    ErrorCode.STORAGE_ERROR,
+    'Cloudinary storage adapter is not implemented',
+    503
+  )
 }
 
 async function uploadToS3(
-  imageBuffer: Buffer,
-  fileName: string,
-  mimeType: string,
-  config: NonNullable<StorageConfig['s3']>
+  _imageBuffer: Buffer,
+  _fileName: string,
+  _mimeType: string,
+  _config: NonNullable<StorageConfig['s3']>
 ): Promise<string> {
-  // 在生产环境中，这里会实现真正的S3上传
-  // 目前返回本地存储路径作为占位符
-  console.log('S3 upload placeholder - using local storage instead', mimeType, config.bucket)
-  return uploadToLocal(imageBuffer, fileName)
+  throw new AppError(
+    ErrorCode.STORAGE_ERROR,
+    'S3 storage adapter is not implemented',
+    503
+  )
 }
 
 // 上传图片
@@ -77,11 +91,15 @@ export async function uploadImage(
   
   switch (config.provider) {
     case 'cloudinary':
-      if (!config.cloudinary) throw new Error('Cloudinary configuration missing')
+      if (!config.cloudinary) {
+        throw new AppError(ErrorCode.STORAGE_ERROR, 'Cloudinary configuration missing', 503)
+      }
       return uploadToCloudinary(imageBuffer, uniqueFileName, config.cloudinary)
     
     case 's3':
-      if (!config.s3) throw new Error('S3 configuration missing')
+      if (!config.s3) {
+        throw new AppError(ErrorCode.STORAGE_ERROR, 'S3 configuration missing', 503)
+      }
       return uploadToS3(imageBuffer, uniqueFileName, mimeType, config.s3)
     
     case 'local':

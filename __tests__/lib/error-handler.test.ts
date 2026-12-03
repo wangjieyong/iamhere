@@ -1,4 +1,12 @@
-import { logError, withErrorHandler, ErrorCode, AppError, validators } from '@/lib/error-handler'
+import { FILE_LIMITS } from '@/lib/constants'
+import {
+  logError,
+  withErrorHandler,
+  ErrorCode,
+  AppError,
+  getErrorMessage,
+  validators,
+} from '@/lib/error-handler'
 
 // Mock console methods
 const mockConsoleError = jest.spyOn(console, 'error').mockImplementation()
@@ -120,5 +128,60 @@ describe('validators.validateLocation', () => {
       expect((error as AppError).code).toBe(ErrorCode.LOCATION_REQUIRED)
       expect((error as AppError).statusCode).toBe(400)
     }
+  })
+})
+
+describe('validators.validateImageFile', () => {
+  function fileWithSize(type: string, size: number) {
+    const file = new File([new Uint8Array([1])], 'photo.jpg', { type })
+    Object.defineProperty(file, 'size', { value: size, configurable: true })
+    return file
+  }
+
+  it.each(['image/jpeg', 'image/jpg', 'image/png', 'image/webp'])(
+    'accepts whitelisted MIME type %s',
+    (type) => {
+      expect(() => validators.validateImageFile(fileWithSize(type, 1))).not.toThrow()
+    }
+  )
+
+  it('accepts a file exactly at the 4MiB boundary', () => {
+    expect(() =>
+      validators.validateImageFile(
+        fileWithSize('image/jpeg', FILE_LIMITS.MAX_IMAGE_SIZE_BYTES)
+      )
+    ).not.toThrow()
+  })
+
+  it('rejects unsupported MIME types with a 400 AppError', () => {
+    try {
+      validators.validateImageFile(fileWithSize('text/plain', 1))
+      throw new Error('validateImageFile should have thrown')
+    } catch (error) {
+      expect(error).toBeInstanceOf(AppError)
+      expect((error as AppError).code).toBe(ErrorCode.INVALID_IMAGE_FORMAT)
+      expect((error as AppError).statusCode).toBe(400)
+    }
+  })
+
+  it('rejects files larger than 4MiB with a 400 AppError', () => {
+    try {
+      validators.validateImageFile(
+        fileWithSize('image/jpeg', FILE_LIMITS.MAX_IMAGE_SIZE_BYTES + 1)
+      )
+      throw new Error('validateImageFile should have thrown')
+    } catch (error) {
+      expect(error).toBeInstanceOf(AppError)
+      expect((error as AppError).code).toBe(ErrorCode.IMAGE_TOO_LARGE)
+      expect((error as AppError).statusCode).toBe(400)
+    }
+  })
+})
+
+describe('getErrorMessage', () => {
+  it('uses the shared 4MB limit for IMAGE_TOO_LARGE', () => {
+    expect(FILE_LIMITS.MAX_IMAGE_SIZE_MB).toBe(4)
+    expect(getErrorMessage(ErrorCode.IMAGE_TOO_LARGE, 'zh')).toContain('4MB')
+    expect(getErrorMessage(ErrorCode.IMAGE_TOO_LARGE, 'en')).toContain('4MB')
   })
 })

@@ -9,6 +9,7 @@
 import { NextRequest } from 'next/server'
 import { getServerSession } from 'next-auth/next'
 import { prisma } from '@/lib/prisma'
+import { FILE_LIMITS } from '@/lib/constants'
 import { POST } from '@/app/api/generate/route'
 
 jest.mock('@/lib/auth', () => ({ authOptions: {} }))
@@ -139,6 +140,56 @@ describe('POST /api/generate', () => {
     expect(response.status).toBe(400)
     expect(body.error.code).toBe('INVALID_IMAGE_FORMAT')
     expect(__mockGenerateContent).not.toHaveBeenCalled()
+  })
+
+  it('returns 400 for an unsupported MIME type without calling the model or writing data', async () => {
+    const formData = new FormData()
+    formData.append(
+      'image',
+      new File([new Uint8Array([1, 2, 3])], 'photo.txt', { type: 'text/plain' })
+    )
+    formData.append('location', JSON.stringify({ lat: 0, lng: 0, address: 'Null Island' }))
+    const request = new NextRequest('http://localhost/api/generate', {
+      method: 'POST',
+      body: formData,
+    })
+
+    const response = await POST(request)
+    const body = await response.json()
+
+    expect(response.status).toBe(400)
+    expect(body.error.code).toBe('INVALID_IMAGE_FORMAT')
+    expect(__mockGenerateContent).not.toHaveBeenCalled()
+    expect(mockTransaction).not.toHaveBeenCalled()
+    expect(mockCreate).not.toHaveBeenCalled()
+    expect(mockUpsert).not.toHaveBeenCalled()
+  })
+
+  it('returns 400 for an image larger than 4MiB without calling the model or writing data', async () => {
+    const formData = new FormData()
+    formData.append(
+      'image',
+      new File(
+        [new Uint8Array(FILE_LIMITS.MAX_IMAGE_SIZE_BYTES + 1)],
+        'photo.jpg',
+        { type: 'image/jpeg' }
+      )
+    )
+    formData.append('location', JSON.stringify({ lat: 0, lng: 0, address: 'Null Island' }))
+    const request = new NextRequest('http://localhost/api/generate', {
+      method: 'POST',
+      body: formData,
+    })
+
+    const response = await POST(request)
+    const body = await response.json()
+
+    expect(response.status).toBe(400)
+    expect(body.error.code).toBe('IMAGE_TOO_LARGE')
+    expect(__mockGenerateContent).not.toHaveBeenCalled()
+    expect(mockTransaction).not.toHaveBeenCalled()
+    expect(mockCreate).not.toHaveBeenCalled()
+    expect(mockUpsert).not.toHaveBeenCalled()
   })
 
   it.each([

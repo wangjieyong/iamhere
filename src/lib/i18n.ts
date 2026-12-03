@@ -1,3 +1,5 @@
+import { FILE_LIMITS } from '@/lib/constants';
+
 // 类型定义
 export type Locale = 'zh' | 'en';
 
@@ -133,6 +135,7 @@ const translations: Translations = {
     'settings.noName': '未设置姓名',
     'settings.twitterAccount': 'Twitter 账户',
     'settings.googleAccount': 'Google 账户',
+    'settings.emailAccount': '邮箱账户',
     'settings.thirdPartyAccount': '第三方账户',
     'settings.usageStats': '使用统计',
     'settings.usageStatsDesc': '您的图片生成使用情况',
@@ -205,7 +208,7 @@ const translations: Translations = {
     'upload.dropToUpload': '释放文件以上传',
     'upload.selectAgain': '重新选择图片',
     'upload.supportedFormats': '支持 JPG、PNG、WebP 格式，最大',
-    'upload.maxSize': '最大文件大小：10MB',
+    'upload.maxSize': `最大文件大小：${FILE_LIMITS.MAX_IMAGE_SIZE_MB}MB`,
     'upload.fileSizeError': '文件大小不能超过',
     'upload.validationFailed': '文件验证失败',
     'upload.previewImage': '预览图片',
@@ -418,6 +421,7 @@ const translations: Translations = {
     'settings.noName': 'Name not set',
     'settings.twitterAccount': 'Twitter Account',
     'settings.googleAccount': 'Google Account',
+    'settings.emailAccount': 'Email Account',
     'settings.thirdPartyAccount': 'Third-party Account',
     'settings.usageStats': 'Usage Statistics',
     'settings.usageStatsDesc': 'Your image generation usage',
@@ -490,7 +494,7 @@ const translations: Translations = {
     'upload.dropToUpload': 'Drop files to upload',
     'upload.selectAgain': 'Select Another Image',
     'upload.supportedFormats': 'Supports JPG, PNG, WebP formats, max',
-    'upload.maxSize': 'Maximum file size: 10MB',
+    'upload.maxSize': `Maximum file size: ${FILE_LIMITS.MAX_IMAGE_SIZE_MB}MB`,
     'upload.fileSizeError': 'File size cannot exceed',
     'upload.validationFailed': 'File validation failed',
     'upload.previewImage': 'Preview Image',

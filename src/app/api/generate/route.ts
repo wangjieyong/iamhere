@@ -70,6 +70,17 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(errorResponse, { status: 400 })
     }
 
+    // 在解析大文件、调用模型或写入数据库前，先拒绝非法 MIME / 超限文件。
+    try {
+      validators.validateImageFile(imageFile)
+    } catch (validationError) {
+      if (validationError instanceof AppError) {
+        const errorResponse = createErrorResponse(validationError, 'zh')
+        return NextResponse.json(errorResponse, { status: validationError.statusCode })
+      }
+      throw validationError
+    }
+
     if (typeof locationData !== "string" || !locationData.trim()) {
       const error = new AppError(ErrorCode.LOCATION_REQUIRED, 'Location data is required', 400)
       const errorResponse = createErrorResponse(error, 'zh')

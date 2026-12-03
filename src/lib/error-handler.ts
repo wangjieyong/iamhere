@@ -166,7 +166,8 @@ export function withErrorHandler<T extends unknown[], R>(
 export const validators = {
   // 验证图片文件
   validateImageFile(file: File): void {
-    if (!FILE_LIMITS.ALLOWED_IMAGE_FORMATS.includes(file.type as any)) {
+    const allowedFormats: readonly string[] = FILE_LIMITS.ALLOWED_IMAGE_FORMATS
+    if (!allowedFormats.includes(file.type)) {
       throw new AppError(ErrorCode.INVALID_IMAGE_FORMAT, 'Invalid image format', 400)
     }
 
