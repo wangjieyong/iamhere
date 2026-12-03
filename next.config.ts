@@ -5,7 +5,8 @@ const nextConfig: NextConfig = {
     ignoreDuringBuilds: true,
   },
   typescript: {
-    ignoreBuildErrors: true,
+    // 类型错误必须在构建期失败（配合 CI 的 npx tsc --noEmit 门禁）
+    ignoreBuildErrors: false,
   },
   images: {
     remotePatterns: [

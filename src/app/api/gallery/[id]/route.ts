@@ -8,9 +8,9 @@ import { Prisma } from "@prisma/client"
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
-  const imageId = params.id
+  const { id: imageId } = await params
   console.log(`[DELETE IMAGE] Starting deletion for image ID: ${imageId}`)
 
   try {

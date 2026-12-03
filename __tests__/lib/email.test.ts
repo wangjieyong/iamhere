@@ -1,9 +1,27 @@
+// 捕获 Resend 客户端的 emails.send 调用参数。
+// jest.resetModules() 会重建模块注册表，但测试文件作用域中的 holder 会保留，
+// 每次 EmailService 重新懒初始化 Resend 客户端时刷新 holder。
+const sendCapture: { send?: jest.Mock } = {}
+
+jest.mock('resend', () => ({
+  Resend: jest.fn().mockImplementation(() => {
+    const send = jest.fn().mockResolvedValue({
+      data: { id: 'test-message-id' },
+      error: null,
+    })
+    sendCapture.send = send
+    return { emails: { send } }
+  }),
+}))
+
 describe('EmailService', () => {
   const originalApiKey = process.env.RESEND_API_KEY
+  const originalEmailFrom = process.env.EMAIL_FROM
 
   beforeEach(() => {
     jest.resetModules()
     delete process.env.RESEND_API_KEY
+    delete process.env.EMAIL_FROM
     jest.spyOn(console, 'error').mockImplementation(() => {})
   })
 
@@ -16,6 +34,11 @@ describe('EmailService', () => {
       delete process.env.RESEND_API_KEY
     } else {
       process.env.RESEND_API_KEY = originalApiKey
+    }
+    if (originalEmailFrom === undefined) {
+      delete process.env.EMAIL_FROM
+    } else {
+      process.env.EMAIL_FROM = originalEmailFrom
     }
   })
 
@@ -48,5 +71,61 @@ describe('EmailService', () => {
     })
 
     expect(html).toContain('登录到 SnapHere')
+  })
+
+  describe('dynamic EMAIL_FROM resolution', () => {
+    const baseOptions = {
+      to: 'user@example.com',
+      subject: 'Test',
+      html: '<p>Test</p>',
+    }
+
+    it('should read EMAIL_FROM at send time so runtime changes take effect', async () => {
+      process.env.RESEND_API_KEY = 'test-api-key'
+      const { emailService } = await import('@/lib/email')
+
+      process.env.EMAIL_FROM = 'sender-a@snapthere.app'
+      const first = await emailService.sendEmail({ ...baseOptions })
+      expect(first.success).toBe(true)
+      expect(sendCapture.send).toHaveBeenCalledTimes(1)
+      expect(sendCapture.send).toHaveBeenCalledWith(
+        expect.objectContaining({ from: 'sender-a@snapthere.app' })
+      )
+
+      // 同一个单例，运行时修改 EMAIL_FROM 后应立即生效
+      process.env.EMAIL_FROM = 'sender-b@snapthere.app'
+      const second = await emailService.sendEmail({ ...baseOptions })
+      expect(second.success).toBe(true)
+      expect(sendCapture.send).toHaveBeenCalledTimes(2)
+      expect(sendCapture.send).toHaveBeenLastCalledWith(
+        expect.objectContaining({ from: 'sender-b@snapthere.app' })
+      )
+    })
+
+    it('should fall back to the default address when EMAIL_FROM is unset', async () => {
+      process.env.RESEND_API_KEY = 'test-api-key'
+      const { emailService } = await import('@/lib/email')
+
+      const result = await emailService.sendEmail({ ...baseOptions })
+      expect(result.success).toBe(true)
+      expect(sendCapture.send).toHaveBeenCalledWith(
+        expect.objectContaining({ from: 'noreply@snapthere.app' })
+      )
+    })
+
+    it('should let an explicit options.from take precedence over EMAIL_FROM', async () => {
+      process.env.RESEND_API_KEY = 'test-api-key'
+      process.env.EMAIL_FROM = 'sender-a@snapthere.app'
+      const { emailService } = await import('@/lib/email')
+
+      const result = await emailService.sendEmail({
+        ...baseOptions,
+        from: 'explicit@snapthere.app',
+      })
+      expect(result.success).toBe(true)
+      expect(sendCapture.send).toHaveBeenCalledWith(
+        expect.objectContaining({ from: 'explicit@snapthere.app' })
+      )
+    })
   })
 })
