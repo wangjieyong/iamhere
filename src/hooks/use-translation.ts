@@ -1,7 +1,11 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { getLocale, setLocale as setI18nLocale, t as i18nT, type Locale } from '@/lib/i18n';
+
+type LocaleListener = (newLocale: Locale) => void;
+
+const localeListeners = new Set<LocaleListener>();
 
 export function useTranslation() {
   // 初始状态：服务器端和客户端都使用英文，避免SSR不匹配
@@ -12,25 +16,33 @@ export function useTranslation() {
   useEffect(() => {
     // 客户端hydration后，读取Cookie中的真实locale
     const currentLocale = getLocale();
-    
+
     // 设置hydration完成标志
     setIsHydrated(true);
-    
-    // 如果Cookie中的locale与当前状态不同，则更新
-    if (currentLocale !== locale) {
-      setLocaleState(currentLocale);
-    }
-    
-    // 标记初始化完成
+    setLocaleState((prev) => (prev === currentLocale ? prev : currentLocale));
     setIsInitialized(true);
-  }, []); // 保持空依赖数组，只在初始化时执行
 
-  const handleSetLocale = (newLocale: Locale) => {
-    // 立即更新状态 - 这是关键修复
-    setLocaleState(newLocale);
-    // 更新Cookie
+    const listener: LocaleListener = (nextLocale) => {
+      setIsHydrated(true);
+      setLocaleState((prev) => (prev === nextLocale ? prev : nextLocale));
+    };
+
+    localeListeners.add(listener);
+
+    return () => {
+      localeListeners.delete(listener);
+    };
+  }, []);
+
+  const handleSetLocale = useCallback((newLocale: Locale) => {
+    // 更新Cookie并广播给同页所有已挂载实例
     setI18nLocale(newLocale);
-  };
+    setIsHydrated(true);
+    setLocaleState((prev) => (prev === newLocale ? prev : newLocale));
+    for (const listener of Array.from(localeListeners)) {
+      listener(newLocale);
+    }
+  }, []);
 
   // 翻译函数：在hydration完成前使用英文，完成后使用实际locale
   const translateFunction = useMemo(() => {

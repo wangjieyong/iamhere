@@ -126,6 +126,7 @@ export default function CreatePage() {
 
   const handleImageRemove = () => {
     setSelectedImage(null)
+    setError("")
   }
 
   const handleLocationSelect = (location: Location | null) => {
@@ -290,9 +291,10 @@ export default function CreatePage() {
                       {t('create.step1')}
                     </h2>
                     <ImageUpload
-                       onImageSelect={setSelectedImage}
-                       selectedImage={selectedImage || undefined}
-                     />
+                      onImageSelect={handleImageSelect}
+                      onImageRemove={handleImageRemove}
+                      selectedImage={selectedImage || undefined}
+                    />
                   </div>
                 </div>
 
@@ -303,9 +305,9 @@ export default function CreatePage() {
                       {t('create.step2')}
                     </h2>
                     <MapSelector
-                       onLocationSelect={setSelectedLocation}
-                       selectedLocation={selectedLocation || undefined}
-                     />
+                      onLocationSelect={handleLocationSelect}
+                      selectedLocation={selectedLocation || undefined}
+                    />
                   </div>
                 </div>
               </div>
