@@ -12,6 +12,7 @@ import { MapSelector } from "@/components/ui/map-selector"
 import { UserAvatar } from "@/components/ui/user-avatar"
 import { useTranslation } from "@/hooks/use-translation"
 import { buildDownloadFilename, resolveGeneratedImageId } from "@/lib/utils"
+import { isMapboxConfigured } from "@/lib/mapbox"
 
 interface Location {
   lat: number
@@ -78,6 +79,8 @@ export default function CreatePage() {
   const { status } = useSession()
   const router = useRouter()
   const { t } = useTranslation()
+  // 未配置 Mapbox Token 时地点服务不可用，禁止生成
+  const mapboxAvailable = isMapboxConfigured()
   
   const [selectedImage, setSelectedImage] = useState<File | null>(null)
   const [selectedLocation, setSelectedLocation] = useState<Location | null>(null)
@@ -135,6 +138,11 @@ export default function CreatePage() {
   }
 
   const handleGenerate = async () => {
+    if (!mapboxAvailable) {
+      setError(t('map.serviceUnavailable'))
+      return
+    }
+
     if (!selectedImage || !selectedLocation) {
       setError(t('create.uploadAndSelect'))
       return
@@ -323,7 +331,7 @@ export default function CreatePage() {
               <div className="mt-8 text-center">
                 <Button
                   onClick={handleGenerate}
-                  disabled={!selectedImage || !selectedLocation || isGenerating}
+                  disabled={!selectedImage || !selectedLocation || !mapboxAvailable || isGenerating}
                   size="lg"
                   className="px-8 py-3 text-lg"
                 >

@@ -13,23 +13,16 @@ jest.mock('next-auth/react', () => ({
   signOut: jest.fn(),
 }))
 
-jest.mock('@/lib/mapbox', () => ({
-  geocodeSearch: jest.fn(),
-  reverseGeocode: jest.fn(),
-  MAPBOX_CONFIG: {
-    accessToken: '',
-    style: 'mapbox://styles/mapbox/streets-v12',
-    defaultCenter: { lng: 0, lat: 0 },
-    defaultZoom: 10,
-    geocoding: {
-      baseUrl: 'https://api.mapbox.com/geocoding/v5/mapbox.places',
-      limit: 10,
-      types: [],
-      language: 'en',
-    },
-  },
-  isMapboxConfigured: jest.fn(() => false),
-}))
+jest.mock('@/lib/mapbox', () => {
+  const actual = jest.requireActual('@/lib/mapbox')
+  return {
+    ...actual,
+    suggestLocations: jest.fn(),
+    retrieveLocation: jest.fn(),
+    reverseGeocodeCandidates: jest.fn(),
+    isMapboxConfigured: jest.fn(() => false),
+  }
+})
 
 const mockUseSession = useSession as jest.MockedFunction<typeof useSession>
 
@@ -83,7 +76,10 @@ describe('Live locale switching across UI components (AC-5)', () => {
     expect(screen.getByText('Upload Image')).toBeInTheDocument()
     expect(screen.getByText('Click or drag image here')).toBeInTheDocument()
     expect(screen.getByText('Select Location')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Map' })).toBeInTheDocument()
+    // 无 Token：直接展示不可用态，不再出现旧的「搜索 / 地图 / 定位」三 Tab
+    expect(screen.getByText('Location service is currently unavailable')).toBeInTheDocument()
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Map' })).not.toBeInTheDocument()
     expect(screen.getByText('My Gallery')).toBeInTheDocument()
     expect(screen.getByText('Account Settings')).toBeInTheDocument()
     expect(screen.getByText('Logout')).toBeInTheDocument()
@@ -96,8 +92,10 @@ describe('Live locale switching across UI components (AC-5)', () => {
     })
     expect(screen.getByText('点击或拖拽图片到此处')).toBeInTheDocument()
     expect(screen.getByText('选择地点')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '地图' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '定位' })).toBeInTheDocument()
+    expect(screen.getByText('地点服务暂不可用')).toBeInTheDocument()
+    expect(screen.getByText('请配置 Mapbox 访问令牌后再选择地点')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '地图' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '定位' })).not.toBeInTheDocument()
     expect(screen.getByText('我的图库')).toBeInTheDocument()
     expect(screen.getByText('账户设置')).toBeInTheDocument()
     expect(screen.getByText('退出登录')).toBeInTheDocument()
@@ -109,6 +107,7 @@ describe('Live locale switching across UI components (AC-5)', () => {
       expect(screen.getByText('Upload Image')).toBeInTheDocument()
     })
     expect(screen.getByText('Select Location')).toBeInTheDocument()
+    expect(screen.getByText('Location service is currently unavailable')).toBeInTheDocument()
     expect(screen.getByText('My Gallery')).toBeInTheDocument()
     expect(screen.getByText('Logout')).toBeInTheDocument()
   })
