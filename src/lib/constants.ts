@@ -62,18 +62,25 @@ export const MAP_CONFIG = {
   MAPBOX: {
     ACCESS_TOKEN: process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN || '',
     DEFAULT_STYLE: 'mapbox://styles/mapbox/streets-v12',
+    // 地图弹窗默认视野：全球视角，不写死任何城市
     DEFAULT_CENTER: { lng: 0, lat: 0 },
-    DEFAULT_ZOOM: 10,
-    GEOCODING: {
-      BASE_URL: 'https://api.mapbox.com/geocoding/v5/mapbox.places',
-      LIMIT: 10,
-      TYPES: ['country', 'region', 'postcode', 'district', 'place', 'locality', 'neighborhood', 'address', 'poi'],
-      LANGUAGE: 'en'
-    }
+    DEFAULT_ZOOM: 1.5,
+    // Mapbox Search Box API v1（建议 / 详情 / 反解析共用同一套类型配置）
+    SEARCH_BOX: {
+      BASE_URL: 'https://api.mapbox.com/search/searchbox/v1',
+      SUGGEST_LIMIT: 8,
+      REVERSE_LIMIT: 5,
+      // 聚焦城市、地标与行政区，过滤纯邮编噪声
+      TYPES: ['poi', 'place', 'locality', 'neighborhood', 'district', 'region', 'country'],
+      REVERSE_TYPES: ['poi', 'place', 'locality', 'region', 'country'],
+    },
   },
   
   // 搜索结果限制
   SEARCH_LIMIT: 5,
+
+  // 最近使用地点上限（localStorage 持久化）
+  RECENT_LOCATIONS_LIMIT: 5,
 } as const;
 
 // 🎨 UI配置常量
