@@ -25,6 +25,25 @@ describe('i18n homepage keys and brand', () => {
     expect(enKeys).toEqual(zhKeys)
   })
 
+  it('defines every static landing.* key referenced by the homepage components in both locales', () => {
+    // 防止 t('landing.xxx') 引用了不存在的 key 而把原始 key 渲染给用户 / 屏幕阅读器
+    const fs = require('fs') as typeof import('fs')
+    const path = require('path') as typeof import('path')
+    const dir = path.join(process.cwd(), 'src', 'components', 'landing')
+    const used = new Set<string>()
+    fs.readdirSync(dir)
+      .filter((file) => file.endsWith('.tsx'))
+      .forEach((file) => {
+        const source = fs.readFileSync(path.join(dir, file), 'utf8')
+        for (const match of source.matchAll(/\bt\(\s*(['"])(landing\.[A-Za-z0-9_.]+)\1/g)) {
+          used.add(match[2])
+        }
+      })
+    expect(used.size).toBeGreaterThan(50)
+    const missing = [...used].filter((key) => !(key in translations.zh) || !(key in translations.en))
+    expect(missing).toEqual([])
+  })
+
   it('defines bilingual landing keys with no Chinese text in English values', () => {
     const landingKeys = Object.keys(translations.en).filter((key) => key.startsWith('landing.'))
     expect(landingKeys.length).toBeGreaterThan(100)

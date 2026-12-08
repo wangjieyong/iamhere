@@ -385,7 +385,9 @@ describe('Landing page interactions', () => {
     expect(screen.getByText('三步，把自拍变成实拍。')).toBeInTheDocument()
     expect(screen.getByText('像真的，因为细节经得起看。')).toBeInTheDocument()
     expect(screen.getByText('用户反馈')).toBeInTheDocument()
-    expect(document.body.querySelector('nav[aria-label="主要"]')).not.toBeInTheDocument()
+    // 导航 landmark 的无障碍名称必须随语言切换，而不是泄露 i18n key
+    expect(screen.getByRole('navigation', { name: '主导航' })).toBeInTheDocument()
+    expect(document.body.querySelector('nav[aria-label^="landing."]')).not.toBeInTheDocument()
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /English/ }))
@@ -398,6 +400,7 @@ describe('Landing page interactions', () => {
     expect(screen.getByRole('group', { name: 'Destinations' })).toBeInTheDocument()
     expect(screen.getByRole('group', { name: 'Map region zoom' })).toBeInTheDocument()
     expect(screen.getByRole('group', { name: 'Destination quick selector' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Primary navigation' })).toBeInTheDocument()
     // 英文模式下除语言切换器目标标签外不得残留中文
     const text = container.textContent ?? ''
     expect(CJK_PATTERN.test(text.replace('中文', ''))).toBe(false)
@@ -428,6 +431,8 @@ describe('Landing page interactions', () => {
     const menuButton = screen.getByRole('button', { name: 'Open navigation menu' })
     expect(menuButton).toBeInTheDocument()
     expect(menuButton.className).toContain('shrink-0')
+    fireEvent.click(menuButton)
+    expect(screen.getByRole('navigation', { name: 'Mobile navigation' })).toBeInTheDocument()
     expect(screen.getAllByRole('link', { name: /Compare/ })[0]).toHaveAttribute('href', '#compare')
   })
 })
