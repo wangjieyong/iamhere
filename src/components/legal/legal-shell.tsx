@@ -18,7 +18,7 @@ export function LegalShell({ locale, title, effectiveDate, children }: LegalShel
       <header className="border-b border-border">
         <div className="container mx-auto px-4 h-16 flex items-center justify-between gap-4">
           <Link href="/" className="text-lg font-bold hover:text-primary transition-colors">
-            SnapHere
+            SnapThere
           </Link>
           <div className="flex items-center gap-4">
             <Link

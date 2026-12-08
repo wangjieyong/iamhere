@@ -37,6 +37,10 @@ describe('legal and contact pages', () => {
       expect(html).toContain('AI-Generated Content');
       expect(html).toContain('Acceptable Use');
       expect(html).toContain('Limitation of Liability');
+      // 品牌统一：SnapThere + © 2026，且无旧品牌残留
+      expect(html).toContain('© 2026 SnapThere. All rights reserved.');
+      expect(html).not.toContain('SnapHere');
+      expect(html).not.toContain('© 2025');
       expect(html).toContain('/contact');
       expect(html.match(/<h1/g)).toHaveLength(1);
     });

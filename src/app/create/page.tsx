@@ -1,8 +1,8 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useRef, Suspense } from "react"
 import { useSession } from "next-auth/react"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { Camera, Sparkles, Download, ArrowLeft } from "lucide-react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
@@ -13,6 +13,7 @@ import { UserAvatar } from "@/components/ui/user-avatar"
 import { useTranslation } from "@/hooks/use-translation"
 import { buildDownloadFilename, resolveGeneratedImageId } from "@/lib/utils"
 import { isMapboxConfigured } from "@/lib/mapbox"
+import { resolveShowcaseDestination } from "@/lib/showcase-data"
 
 interface Location {
   lat: number
@@ -76,11 +77,28 @@ async function readAiServiceErrorMessage(
 }
 
 export default function CreatePage() {
+  // Next.js 15 要求读取 useSearchParams() 的内容位于 Suspense 边界内
+  return (
+    <Suspense fallback={<CreatePageFallback />}>
+      <CreatePageContent />
+    </Suspense>
+  )
+}
+
+function CreatePageFallback() {
+  const { t } = useTranslation()
+  return <Loading text={t('create.loading')} />
+}
+
+function CreatePageContent() {
   const { status } = useSession()
   const router = useRouter()
-  const { t } = useTranslation()
+  const searchParams = useSearchParams()
+  const { t, locale, isInitialized } = useTranslation()
   // 未配置 Mapbox Token 时地点服务不可用，禁止生成
   const mapboxAvailable = isMapboxConfigured()
+  // 首页带目的地进入（/create?dest=<id>）时仅初始化预填一次
+  const hasHandledInitialDestinationRef = useRef(false)
   
   const [selectedImage, setSelectedImage] = useState<File | null>(null)
   const [selectedLocation, setSelectedLocation] = useState<Location | null>(null)
@@ -106,12 +124,30 @@ export default function CreatePage() {
     }
   }, [])
 
-  // 处理认证状态
+  // 处理认证状态：未登录时携带当前完整查询串回跳，登录后不丢失目的地
   useEffect(() => {
     if (status === "unauthenticated") {
-      router.push("/auth/signin")
+      const query = searchParams.toString()
+      const currentPath = `/create${query ? `?${query}` : ""}`
+      router.push(`/auth/signin?callbackUrl=${encodeURIComponent(currentPath)}`)
     }
-  }, [status, router])
+  }, [status, router, searchParams])
+
+  // 已登录且 Mapbox 可用时，按 ?dest=<id> 初始化预填地点。
+  // 仅执行一次；无 Token 时直接返回，禁止绕过地点服务不可用的拦截。
+  useEffect(() => {
+    if (status !== "authenticated" || !mapboxAvailable || !isInitialized) {
+      return
+    }
+    if (hasHandledInitialDestinationRef.current) {
+      return
+    }
+    hasHandledInitialDestinationRef.current = true
+    const location = resolveShowcaseDestination(searchParams.get("dest"), locale)
+    if (location) {
+      setSelectedLocation(location)
+    }
+  }, [status, mapboxAvailable, isInitialized, searchParams, locale])
 
   // 如果未登录，显示加载状态
   if (status === "loading") {
@@ -133,6 +169,8 @@ export default function CreatePage() {
   }
 
   const handleLocationSelect = (location: Location | null) => {
+    // 用户已手动选点：此后不再应用 URL 初始化预填
+    hasHandledInitialDestinationRef.current = true
     setSelectedLocation(location)
     setError("")
   }
@@ -248,6 +286,7 @@ export default function CreatePage() {
 
 
   const handleCreateNew = () => {
+    hasHandledInitialDestinationRef.current = true
     revokeOriginalImageUrl()
     setSelectedImage(null)
     setSelectedLocation(null)

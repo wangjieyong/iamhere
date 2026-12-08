@@ -9,8 +9,8 @@ export const dynamic = 'force-dynamic';
 export function generateMetadata(): Metadata {
   const base = getBaseUrl();
   return {
-    title: 'Terms of Service · SnapHere',
-    description: 'The terms that govern your use of SnapHere at snapthere.app.',
+    title: 'Terms of Service · SnapThere',
+    description: 'The terms that govern your use of SnapThere at snapthere.app.',
     alternates: { canonical: `${base}/terms` },
     robots: { index: true, follow: true },
   };

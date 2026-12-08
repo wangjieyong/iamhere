@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { AlertCircle, Camera, Mail } from "lucide-react"
 import Link from "next/link"
 import { useTranslation } from "@/hooks/use-translation"
+import { resolveSafeCallbackUrl } from "@/lib/auth-callback"
 
 const AUTH_ERROR_KEY_MAP: Record<string, string> = {
   OAuthSignin: "auth.error.oauthSignin",
@@ -46,6 +47,9 @@ function SignInContent() {
   const isTwitterAuthEnabled =
     process.env.NEXT_PUBLIC_ENABLE_TWITTER_AUTH === "true"
 
+  // 仅接受站内相对路径；非法或缺失时回退到 /create（阻断开放重定向）
+  const safeCallbackUrl = resolveSafeCallbackUrl(searchParams?.get("callbackUrl"))
+
   const rawUrlError = searchParams?.get("error")
   const urlError = rawUrlError?.trim() ? rawUrlError.trim() : null
 
@@ -57,10 +61,10 @@ function SignInContent() {
     // Check if user is already signed in
     getSession().then((session) => {
       if (session) {
-        router.push("/create")
+        router.push(safeCallbackUrl)
       }
     })
-  }, [router])
+  }, [router, safeCallbackUrl])
 
   const activeErrorCode =
     actionErrorCode ?? (!dismissedUrlError ? urlError : null)
@@ -74,7 +78,7 @@ function SignInContent() {
     setIsLoading(true)
     try {
       await signIn("google", {
-        callbackUrl: "/create",
+        callbackUrl: safeCallbackUrl,
         redirect: true,
       })
     } catch (error) {
@@ -91,7 +95,7 @@ function SignInContent() {
     setIsTwitterLoading(true)
     try {
       await signIn("twitter", {
-        callbackUrl: "/create",
+        callbackUrl: safeCallbackUrl,
         redirect: true,
       })
     } catch (error) {
@@ -112,7 +116,7 @@ function SignInContent() {
     try {
       const result = await signIn("email", {
         email: email.trim(),
-        callbackUrl: "/create",
+        callbackUrl: safeCallbackUrl,
         redirect: false,
       })
 
