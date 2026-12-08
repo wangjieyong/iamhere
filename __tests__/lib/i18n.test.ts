@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'fs'
+import { join } from 'path'
 import { FILE_LIMITS } from '@/lib/constants'
 import { t } from '@/lib/i18n'
 
@@ -27,14 +29,12 @@ describe('i18n homepage keys and brand', () => {
 
   it('defines every static landing.* key referenced by the homepage components in both locales', () => {
     // 防止 t('landing.xxx') 引用了不存在的 key 而把原始 key 渲染给用户 / 屏幕阅读器
-    const fs = require('fs') as typeof import('fs')
-    const path = require('path') as typeof import('path')
-    const dir = path.join(process.cwd(), 'src', 'components', 'landing')
+    const dir = join(process.cwd(), 'src', 'components', 'landing')
     const used = new Set<string>()
-    fs.readdirSync(dir)
+    readdirSync(dir)
       .filter((file) => file.endsWith('.tsx'))
       .forEach((file) => {
-        const source = fs.readFileSync(path.join(dir, file), 'utf8')
+        const source = readFileSync(join(dir, file), 'utf8')
         for (const match of source.matchAll(/\bt\(\s*(['"])(landing\.[A-Za-z0-9_.]+)\1/g)) {
           used.add(match[2])
         }
