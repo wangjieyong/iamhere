@@ -1,0 +1,475 @@
+/*
+ * 首页 Dark Editorial 主题：所有变量与规则均限定在 .root 子树内，
+ * 不触碰 globals.css 的 :root / body，保证浅色子页面外观不变。
+ */
+
+.root {
+  --landing-canvas: #08090d;
+  --landing-card: #11131b;
+  --landing-card-raised: #151822;
+  --landing-amber: #f5a524;
+  --landing-ember: #ff7e47;
+  --landing-gps: #38bdf8;
+  --landing-text: #f4f1ea;
+  --landing-muted: #a0a6b3;
+  --landing-border: rgba(255, 255, 255, 0.08);
+  --ambient-primary: #ff9a4d;
+  --ambient-secondary: #7a3b1e;
+
+  position: relative;
+  isolation: isolate;
+  overflow-x: clip;
+  min-height: 100vh;
+  background: var(--landing-canvas);
+  color: var(--landing-text);
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+}
+
+/* 动态环境光：随当前目的地切换 CSS 变量 */
+.glow {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      60% 55% at 78% 12%,
+      color-mix(in srgb, var(--ambient-primary) 26%, transparent) 0%,
+      transparent 70%
+    ),
+    radial-gradient(
+      45% 45% at 8% 70%,
+      color-mix(in srgb, var(--ambient-secondary) 55%, transparent) 0%,
+      transparent 70%
+    ),
+    linear-gradient(180deg, #0b0d14 0%, var(--landing-canvas) 60%);
+  transition: background 600ms ease;
+}
+
+/* 轻胶片颗粒层 */
+.grain {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.06;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.gradientText {
+  background: linear-gradient(100deg, var(--landing-amber), var(--landing-ember));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.primaryButton {
+  background: linear-gradient(100deg, var(--landing-amber), var(--landing-ember));
+  color: #1a1206;
+  box-shadow: 0 10px 30px -10px var(--ambient-primary);
+  transition: transform 150ms ease, box-shadow 150ms ease, filter 150ms ease;
+}
+
+.primaryButton:hover {
+  filter: brightness(1.05);
+  transform: translateY(-1px);
+}
+
+.primaryButton:focus-visible {
+  outline: 2px solid var(--landing-amber);
+  outline-offset: 3px;
+}
+
+.ghostButton {
+  border: 1px solid var(--landing-border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--landing-text);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.ghostButton:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.card {
+  background: var(--landing-card);
+  border: 1px solid var(--landing-border);
+}
+
+.pulseDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--landing-amber);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--landing-amber) 60%, transparent);
+  animation: landingPulse 1.8s ease-out infinite;
+}
+
+@keyframes landingPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(245, 165, 36, 0.55);
+  }
+  100% {
+    box-shadow: 0 0 0 10px rgba(245, 165, 36, 0);
+  }
+}
+
+/* Hero 缩略卡 */
+.thumb {
+  border: 1px solid var(--landing-border);
+  background: var(--landing-card);
+  transition: border-color 150ms ease, transform 150ms ease, opacity 150ms ease;
+  opacity: 0.7;
+}
+
+.thumb:hover {
+  opacity: 1;
+  transform: translateY(-2px);
+}
+
+.thumbActive {
+  opacity: 1;
+  border-color: var(--landing-amber);
+  box-shadow: 0 0 0 1px var(--landing-amber);
+}
+
+/* Hero 舞台 */
+.stage {
+  position: relative;
+  aspect-ratio: 4 / 5;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 20px;
+  border: 1px solid var(--landing-border);
+  background: var(--landing-card);
+  box-shadow: 0 40px 80px -40px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.02);
+}
+
+.stageImage {
+  animation: landingFade 500ms ease both;
+}
+
+@keyframes landingFade {
+  from {
+    opacity: 0;
+    transform: scale(1.02);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.corner {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border-color: rgba(255, 255, 255, 0.85);
+  border-style: solid;
+  border-width: 0;
+  pointer-events: none;
+}
+
+.hud {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.hudItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 9999px;
+  background: rgba(8, 9, 13, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #e8ebf1;
+  font-size: 11px;
+  line-height: 1;
+  backdrop-filter: blur(6px);
+}
+
+.beforeCard {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(17, 19, 27, 0.85);
+  backdrop-filter: blur(8px);
+  transition: transform 150ms ease, border-color 150ms ease;
+  text-align: left;
+}
+
+.beforeCard:hover {
+  transform: translateY(-2px);
+  border-color: var(--landing-amber);
+}
+
+.socialCard {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(17, 19, 27, 0.85);
+  backdrop-filter: blur(8px);
+}
+
+/* Before / After 滑杆 */
+.compareFrame {
+  position: relative;
+  aspect-ratio: 4 / 5;
+  max-height: 560px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid var(--landing-border);
+  background: var(--landing-card);
+  touch-action: none;
+  user-select: none;
+  cursor: ew-resize;
+}
+
+.divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: linear-gradient(180deg, var(--landing-amber), var(--landing-ember));
+  pointer-events: none;
+}
+
+.dividerHandle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 9999px;
+  background: #0b0c12;
+  border: 1px solid var(--landing-amber);
+  color: var(--landing-amber);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+}
+
+.preset {
+  border: 1px solid var(--landing-border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--landing-muted);
+  transition: all 150ms ease;
+}
+
+.preset:hover {
+  color: var(--landing-text);
+}
+
+.presetActive {
+  border-color: var(--landing-amber);
+  color: var(--landing-amber);
+  background: rgba(245, 165, 36, 0.1);
+}
+
+.matrixCard {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid var(--landing-border);
+  background: var(--landing-card);
+  transition: transform 200ms ease, border-color 200ms ease;
+}
+
+.matrixCard:hover {
+  transform: translateY(-3px);
+  border-color: rgba(245, 165, 36, 0.7);
+}
+
+.matrixCard img {
+  transition: transform 500ms ease;
+}
+
+.matrixCard:hover img {
+  transform: scale(1.04);
+}
+
+/* 画廊 */
+.galleryCard {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid var(--landing-border);
+  background: var(--landing-card);
+}
+
+.galleryCard img {
+  transition: transform 600ms ease;
+}
+
+.galleryCard:hover img {
+  transform: scale(1.05);
+}
+
+.galleryOverlay {
+  background: linear-gradient(180deg, rgba(8, 9, 13, 0.75) 0%, rgba(8, 9, 13, 0) 40%, rgba(8, 9, 13, 0.92) 100%);
+}
+
+.pill {
+  border: 1px solid var(--landing-border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--landing-muted);
+  white-space: nowrap;
+  transition: all 150ms ease;
+}
+
+.pill:hover {
+  color: var(--landing-text);
+}
+
+.pillActive {
+  border-color: var(--landing-amber);
+  color: #1a1206;
+  background: linear-gradient(100deg, var(--landing-amber), var(--landing-ember));
+}
+
+/* 世界地图 */
+.mapFrame {
+  position: relative;
+  aspect-ratio: 2 / 1;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid var(--landing-border);
+  background:
+    radial-gradient(70% 90% at 50% 40%, rgba(56, 189, 248, 0.08), transparent 70%),
+    #0b0d14;
+}
+
+.mapSvg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  color: var(--landing-muted);
+  transition: color 150ms ease;
+}
+
+.pin:hover {
+  color: var(--landing-gps);
+}
+
+.pinActive {
+  color: var(--landing-amber);
+}
+
+.pinCore {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background: currentColor;
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.06), 0 0 14px currentColor;
+}
+
+.pinActive .pinCore {
+  animation: landingPin 1.6s ease-in-out infinite;
+}
+
+@keyframes landingPin {
+  0%,
+  100% {
+    box-shadow: 0 0 0 4px rgba(245, 165, 36, 0.25), 0 0 14px currentColor;
+  }
+  50% {
+    box-shadow: 0 0 0 9px rgba(245, 165, 36, 0), 0 0 20px currentColor;
+  }
+}
+
+.pinLabel {
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  transform: translateX(-50%);
+  margin-bottom: 4px;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: rgba(8, 9, 13, 0.85);
+  border: 1px solid rgba(245, 165, 36, 0.6);
+  color: var(--landing-amber);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.searchInput {
+  width: 100%;
+  background: rgba(8, 9, 13, 0.8);
+  border: 1px solid var(--landing-border);
+  color: var(--landing-text);
+  outline: none;
+}
+
+.searchInput::placeholder {
+  color: var(--landing-muted);
+}
+
+.searchInput:focus {
+  border-color: var(--landing-gps);
+}
+
+.stepCard {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid var(--landing-border);
+  background: var(--landing-card);
+}
+
+.ctaBanner {
+  position: relative;
+  overflow: hidden;
+  border-radius: 24px;
+  border: 1px solid rgba(245, 165, 36, 0.35);
+  background:
+    radial-gradient(70% 120% at 50% 120%, rgba(245, 165, 36, 0.45), transparent 70%),
+    var(--landing-card);
+}
+
+.footerLink {
+  color: var(--landing-muted);
+  transition: color 150ms ease;
+}
+
+.footerLink:hover {
+  color: var(--landing-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root *,
+  .root *::before,
+  .root *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

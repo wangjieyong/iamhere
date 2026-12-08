@@ -10,7 +10,7 @@ import { getAuthErrorKey } from '@/lib/auth-error';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'Sign-in error · SnapHere',
+  title: 'Sign-in error · SnapThere',
   robots: { index: false, follow: false },
 };
 
@@ -31,7 +31,7 @@ export default async function AuthError({ searchParams }: AuthErrorProps) {
           <div className="flex items-center justify-between mb-6">
             <Link href="/" className="inline-flex items-center space-x-2">
               <Camera className="h-8 w-8 text-primary" aria-hidden="true" />
-              <span className="text-2xl font-bold">SnapHere</span>
+              <span className="text-2xl font-bold">SnapThere</span>
             </Link>
             <LanguageSwitcher />
           </div>

@@ -14,3 +14,32 @@ describe('i18n upload limits and provider badges', () => {
     expect(t('settings.emailAccount', 'en')).toBe('Email Account')
   })
 })
+
+describe('i18n homepage keys and brand', () => {
+  const translations = (jest.requireActual('@/lib/i18n') as { translations: Record<'zh' | 'en', Record<string, string>> })
+    .translations
+
+  it('keeps zh and en key sets identical', () => {
+    const zhKeys = Object.keys(translations.zh).sort()
+    const enKeys = Object.keys(translations.en).sort()
+    expect(enKeys).toEqual(zhKeys)
+  })
+
+  it('defines bilingual landing keys with no Chinese text in English values', () => {
+    const landingKeys = Object.keys(translations.en).filter((key) => key.startsWith('landing.'))
+    expect(landingKeys.length).toBeGreaterThan(100)
+    landingKeys.forEach((key) => {
+      expect(translations.zh[key].length).toBeGreaterThan(0)
+      expect(/[\u3400-\u9fff]/.test(translations.en[key])).toBe(false)
+    })
+  })
+
+  it('uses the SnapThere brand in metadata', () => {
+    ;(['zh', 'en'] as const).forEach((locale) => {
+      expect(translations[locale]['meta.author']).toBe('SnapThere')
+      expect(translations[locale]['meta.siteName']).toBe('SnapThere')
+      expect(translations[locale]['meta.title']).toContain('SnapThere')
+      expect(translations[locale]['meta.title']).not.toContain('SnapHere')
+    })
+  })
+})

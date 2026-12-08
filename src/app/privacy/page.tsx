@@ -9,8 +9,8 @@ export const dynamic = 'force-dynamic';
 export function generateMetadata(): Metadata {
   const base = getBaseUrl();
   return {
-    title: 'Privacy Policy · SnapHere',
-    description: 'How SnapHere collects, uses, and protects personal data at snapthere.app.',
+    title: 'Privacy Policy · SnapThere',
+    description: 'How SnapThere collects, uses, and protects personal data at snapthere.app.',
     alternates: { canonical: `${base}/privacy` },
     robots: { index: true, follow: true },
   };

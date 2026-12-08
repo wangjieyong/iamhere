@@ -64,7 +64,7 @@ const enTerms: LegalDoc = {
   title: 'Terms of Service',
   effectiveDate: formatEffectiveDate('en'),
   intro: [
-    'Welcome to SnapHere. These Terms of Service ("Terms") govern your access to and use of the SnapHere website at https://snapthere.app, including the AI travel photo generation service, account features, and public gallery pages (together, the "Service").',
+    'Welcome to SnapThere. These Terms of Service ("Terms") govern your access to and use of the SnapThere website at https://snapthere.app, including the AI travel photo generation service, account features, and public gallery pages (together, the "Service").',
     'By creating an account, signing in, or otherwise using the Service, you agree to these Terms. If you do not agree, please do not use the Service.',
   ],
   sections: [
@@ -78,7 +78,7 @@ const enTerms: LegalDoc = {
     {
       heading: '2. The Service',
       paragraphs: [
-        'SnapHere uses artificial intelligence to generate travel-style images from a photo you upload and a location you select. The Service also lets you create an account, save generated images to your gallery, and share individual images through public links.',
+        'SnapThere uses artificial intelligence to generate travel-style images from a photo you upload and a location you select. The Service also lets you create an account, save generated images to your gallery, and share individual images through public links.',
         'The Service depends on third-party providers, including OAuth identity providers, mapping and geocoding services, AI image generation services, and hosting infrastructure. Availability, features, and daily usage limits may change, and the Service may be interrupted or discontinued.',
         'The Service is currently offered free of charge. We may introduce or change usage limits, features, or fees in the future, and will provide notice where required by law.',
       ],
@@ -94,7 +94,7 @@ const enTerms: LegalDoc = {
       heading: '4. Your Content and Permission to Process It',
       paragraphs: [
         'You retain ownership of the photos, prompts, and other content you submit to the Service ("Your Content").',
-        'You grant SnapHere a limited, worldwide, non-exclusive, royalty-free license to host, process, transmit, and display Your Content solely as needed to operate and provide the Service. This includes sending an uploaded photo to our AI provider to generate an image, storing generated images in your gallery, and rendering a public page when you choose to share an image.',
+        'You grant SnapThere a limited, worldwide, non-exclusive, royalty-free license to host, process, transmit, and display Your Content solely as needed to operate and provide the Service. This includes sending an uploaded photo to our AI provider to generate an image, storing generated images in your gallery, and rendering a public page when you choose to share an image.',
         'You represent and warrant that you own or have all necessary rights and permissions to submit Your Content, including the consent of any identifiable person depicted in a photo. Do not upload images of minors or of other people without the appropriate consent, and do not upload third-party copyrighted material unless you have the right to do so.',
       ],
     },
@@ -123,7 +123,7 @@ const enTerms: LegalDoc = {
     {
       heading: '7. Intellectual Property',
       paragraphs: [
-        'The Service, including the SnapHere name, brand, interface, design, and code, is owned by SnapHere or its licensors and is protected by intellectual property laws. These Terms grant you a limited, revocable, non-transferable right to use the Service, and no other rights are granted.',
+        'The Service, including the SnapThere name, brand, interface, design, and code, is owned by SnapThere or its licensors and is protected by intellectual property laws. These Terms grant you a limited, revocable, non-transferable right to use the Service, and no other rights are granted.',
         'If you send us feedback or suggestions, you grant us a non-exclusive, perpetual, royalty-free license to use them to improve the Service, without obligation to compensate you.',
       ],
     },
@@ -151,7 +151,7 @@ const enTerms: LegalDoc = {
     {
       heading: '11. Limitation of Liability',
       paragraphs: [
-        'To the maximum extent permitted by applicable law, SnapHere and its operators will not be liable for any indirect, incidental, special, consequential, or punitive damages, or for loss of data, profits, goodwill, or business opportunities, arising out of or related to your use of the Service.',
+        'To the maximum extent permitted by applicable law, SnapThere and its operators will not be liable for any indirect, incidental, special, consequential, or punitive damages, or for loss of data, profits, goodwill, or business opportunities, arising out of or related to your use of the Service.',
         'Our aggregate liability for all claims relating to the Service will not exceed the amount you paid us for the Service during the twelve months before the event giving rise to the claim, or, if you have not paid anything, the minimum amount required by applicable law.',
         'Nothing in these Terms limits liability that cannot be limited under applicable law, including mandatory consumer rights.',
       ],
@@ -159,13 +159,13 @@ const enTerms: LegalDoc = {
     {
       heading: '12. Indemnification',
       paragraphs: [
-        'To the extent permitted by law, you agree to indemnify and hold harmless SnapHere and its operators from claims, damages, losses, and expenses arising from Your Content, your use of the Service, or your violation of these Terms or any third-party right.',
+        'To the extent permitted by law, you agree to indemnify and hold harmless SnapThere and its operators from claims, damages, losses, and expenses arising from Your Content, your use of the Service, or your violation of these Terms or any third-party right.',
       ],
     },
     {
       heading: '13. Governing Law and Disputes',
       paragraphs: [
-        'These Terms are governed by the laws applicable at the place where the operator of SnapHere is established, without regard to conflict-of-law rules. Nothing in these Terms excludes mandatory consumer protection rights available in your country of residence.',
+        'These Terms are governed by the laws applicable at the place where the operator of SnapThere is established, without regard to conflict-of-law rules. Nothing in these Terms excludes mandatory consumer protection rights available in your country of residence.',
         'Before starting formal proceedings, please contact us at /contact or support@snapthere.app so we can try to resolve the issue informally.',
       ],
     },
@@ -188,7 +188,7 @@ const zhTerms: LegalDoc = {
   title: '服务条款',
   effectiveDate: formatEffectiveDate('zh'),
   intro: [
-    '欢迎使用 SnapHere。本服务条款（以下简称“本条款”）适用于您访问和使用 https://snapthere.app 上的 SnapHere 网站，包括 AI 旅行图片生成服务、账号功能以及公开分享页面（以下统称“本服务”）。',
+    '欢迎使用 SnapThere。本服务条款（以下简称“本条款”）适用于您访问和使用 https://snapthere.app 上的 SnapThere 网站，包括 AI 旅行图片生成服务、账号功能以及公开分享页面（以下统称“本服务”）。',
     '创建账号、登录或以其他方式使用本服务，即表示您同意本条款。如果您不同意，请不要使用本服务。',
   ],
   sections: [
@@ -202,7 +202,7 @@ const zhTerms: LegalDoc = {
     {
       heading: '2. 服务说明',
       paragraphs: [
-        'SnapHere 使用人工智能，根据您上传的照片和选择的地点生成旅行风格图片。本服务还允许您创建账号、将生成的图片保存到图库，并通过公开链接分享单张图片。',
+        'SnapThere 使用人工智能，根据您上传的照片和选择的地点生成旅行风格图片。本服务还允许您创建账号、将生成的图片保存到图库，并通过公开链接分享单张图片。',
         '本服务依赖第三方提供商，包括 OAuth 身份提供商、地图与地理编码服务、AI 图片生成服务以及托管基础设施。服务可用性、功能及每日使用额度可能发生变化，服务也可能中断或停止。',
         '本服务目前免费提供。我们未来可能新增或调整使用额度、功能或费用，并在法律要求时提供通知。',
       ],
@@ -218,7 +218,7 @@ const zhTerms: LegalDoc = {
       heading: '4. 您的内容与处理许可',
       paragraphs: [
         '您保留对提交至本服务的照片、提示词及其他内容（“您的内容”）的所有权。',
-        '您授予 SnapHere 一项有限的、全球范围的、非独占的、免许可费的许可，仅为运营和提供本服务之目的托管、处理、传输和展示您的内容。这包括将上传的照片发送给我们的 AI 提供商以生成图片、将生成图片保存到您的图库，以及在您选择分享时渲染公开页面。',
+        '您授予 SnapThere 一项有限的、全球范围的、非独占的、免许可费的许可，仅为运营和提供本服务之目的托管、处理、传输和展示您的内容。这包括将上传的照片发送给我们的 AI 提供商以生成图片、将生成图片保存到您的图库，以及在您选择分享时渲染公开页面。',
         '您声明并保证，您拥有或已取得提交您的内容所需的一切权利和许可，包括照片中任何可识别个人的同意。请勿在未取得适当同意的情况下上传未成年人或他人的照片，也请勿上传您无权使用的第三方受版权保护素材。',
       ],
     },
@@ -247,7 +247,7 @@ const zhTerms: LegalDoc = {
     {
       heading: '7. 知识产权',
       paragraphs: [
-        '本服务，包括 SnapHere 名称、品牌、界面、设计和代码，归 SnapHere 或其许可方所有，并受知识产权法律保护。本条款仅授予您有限的、可撤销的、不可转让的使用本服务的权利，不授予任何其他权利。',
+        '本服务，包括 SnapThere 名称、品牌、界面、设计和代码，归 SnapThere 或其许可方所有，并受知识产权法律保护。本条款仅授予您有限的、可撤销的、不可转让的使用本服务的权利，不授予任何其他权利。',
         '如果您向我们发送反馈或建议，您授予我们一项非独占的、永久的、免许可费的许可，用于改进本服务，且无需向您支付报酬。',
       ],
     },
@@ -275,7 +275,7 @@ const zhTerms: LegalDoc = {
     {
       heading: '11. 责任限制',
       paragraphs: [
-        '在适用法律允许的最大范围内，SnapHere 及其运营方不对因您使用本服务而产生的任何间接、附带、特殊、后果性或惩罚性损害，或数据、利润、商誉或商业机会损失承担责任。',
+        '在适用法律允许的最大范围内，SnapThere 及其运营方不对因您使用本服务而产生的任何间接、附带、特殊、后果性或惩罚性损害，或数据、利润、商誉或商业机会损失承担责任。',
         '我们对与本服务相关的全部索赔的累计责任，不超过您在索赔事件发生前十二个月内为本服务向我们支付的金额；如果您未支付任何费用，则以适用法律要求的最低金额为限。',
         '本条款不限制依法不可限制的责任，包括强制性的消费者权利。',
       ],
@@ -283,13 +283,13 @@ const zhTerms: LegalDoc = {
     {
       heading: '12. 赔偿',
       paragraphs: [
-        '在法律允许的范围内，您同意就因您的内容、您对本服务的使用，或您违反本条款或任何第三方权利而产生的索赔、损害、损失和费用，对 SnapHere 及其运营方进行赔偿并使其免受损害。',
+        '在法律允许的范围内，您同意就因您的内容、您对本服务的使用，或您违反本条款或任何第三方权利而产生的索赔、损害、损失和费用，对 SnapThere 及其运营方进行赔偿并使其免受损害。',
       ],
     },
     {
       heading: '13. 适用法律与争议',
       paragraphs: [
-        '本条款适用 SnapHere 运营方设立地所适用的法律，不考虑法律冲突规则。本条款不排除您居住国可享有的强制性消费者保护权利。',
+        '本条款适用 SnapThere 运营方设立地所适用的法律，不考虑法律冲突规则。本条款不排除您居住国可享有的强制性消费者保护权利。',
         '在启动正式程序之前，请通过 /contact 或 support@snapthere.app 与我们联系，以便我们尝试非正式解决争议。',
       ],
     },
@@ -312,14 +312,14 @@ const enPrivacy: LegalDoc = {
   title: 'Privacy Policy',
   effectiveDate: formatEffectiveDate('en'),
   intro: [
-    'This Privacy Policy explains how SnapHere ("we", "us", or "our") collects, uses, and shares personal data when you use https://snapthere.app and the related services (the "Service").',
+    'This Privacy Policy explains how SnapThere ("we", "us", or "our") collects, uses, and shares personal data when you use https://snapthere.app and the related services (the "Service").',
     'We are the controller of the personal data described in this policy. If you have questions or want to exercise your rights, contact us at privacy@snapthere.app.',
   ],
   sections: [
     {
       heading: '1. Who We Are and How to Contact Us',
       paragraphs: [
-        'SnapHere operates the AI travel photo generation service available at https://snapthere.app. For privacy questions, data requests, or complaints, email privacy@snapthere.app or use the contact page at https://snapthere.app/contact.',
+        'SnapThere operates the AI travel photo generation service available at https://snapthere.app. For privacy questions, data requests, or complaints, email privacy@snapthere.app or use the contact page at https://snapthere.app/contact.',
       ],
     },
     {
@@ -434,14 +434,14 @@ const zhPrivacy: LegalDoc = {
   title: '隐私政策',
   effectiveDate: formatEffectiveDate('zh'),
   intro: [
-    '本隐私政策说明 SnapHere（“我们”）在您使用 https://snapthere.app 及相关服务（“本服务”）时如何收集、使用和共享个人数据。',
+    '本隐私政策说明 SnapThere（“我们”）在您使用 https://snapthere.app 及相关服务（“本服务”）时如何收集、使用和共享个人数据。',
     '我们是本政策所述个人数据的控制者。如您有疑问或希望行使权利，请通过 privacy@snapthere.app 联系我们。',
   ],
   sections: [
     {
       heading: '1. 我们是谁以及如何联系我们',
       paragraphs: [
-        'SnapHere 运营位于 https://snapthere.app 的 AI 旅行图片生成服务。有关隐私的问题、数据请求或投诉，请发送邮件至 privacy@snapthere.app，或通过 https://snapthere.app/contact 联系页面与我们联系。',
+        'SnapThere 运营位于 https://snapthere.app 的 AI 旅行图片生成服务。有关隐私的问题、数据请求或投诉，请发送邮件至 privacy@snapthere.app，或通过 https://snapthere.app/contact 联系页面与我们联系。',
       ],
     },
     {
@@ -561,7 +561,7 @@ const enContact: ContactDoc = {
   privacyLabel: 'Privacy',
   responseNote: 'We usually respond within 2 business days. Response times are estimates, not a guaranteed service level.',
   intro: [
-    'We are here to help with account, privacy, and sign-in questions about SnapHere at https://snapthere.app.',
+    'We are here to help with account, privacy, and sign-in questions about SnapThere at https://snapthere.app.',
     'Choose the address below that matches your request so it reaches the right person.',
   ],
   sections: [
@@ -618,7 +618,7 @@ const zhContact: ContactDoc = {
   privacyLabel: '隐私',
   responseNote: '我们通常在 2 个工作日内回复。回复时间为预估，不构成服务级别承诺。',
   intro: [
-    '我们随时为您解答有关 https://snapthere.app 上 SnapHere 的账号、隐私和登录问题。',
+    '我们随时为您解答有关 https://snapthere.app 上 SnapThere 的账号、隐私和登录问题。',
     '请根据您的请求类型选择下方对应的邮箱，以便转达给合适的处理人员。',
   ],
   sections: [
@@ -682,7 +682,7 @@ export const legalContent: Record<
       footerNavLabel: 'Legal',
       relatedLinksLabel: 'Related links',
       signIn: 'Sign in',
-      copyright: '© 2026 SnapHere. All rights reserved.',
+      copyright: '© 2026 SnapThere. All rights reserved.',
     },
     terms: enTerms,
     privacy: enPrivacy,
@@ -697,7 +697,7 @@ export const legalContent: Record<
       footerNavLabel: '法律信息',
       relatedLinksLabel: '相关链接',
       signIn: '登录',
-      copyright: '© 2026 SnapHere。保留所有权利。',
+      copyright: '© 2026 SnapThere。保留所有权利。',
     },
     terms: zhTerms,
     privacy: zhPrivacy,

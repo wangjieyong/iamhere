@@ -10,8 +10,8 @@ export const dynamic = 'force-dynamic';
 export function generateMetadata(): Metadata {
   const base = getBaseUrl();
   return {
-    title: 'Contact Us · SnapHere',
-    description: 'Contact SnapHere for account, privacy, deletion, and sign-in support.',
+    title: 'Contact Us · SnapThere',
+    description: 'Contact SnapThere for account, privacy, deletion, and sign-in support.',
     alternates: { canonical: `${base}/contact` },
     robots: { index: true, follow: true },
   };
