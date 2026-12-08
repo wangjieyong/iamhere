@@ -248,14 +248,17 @@ describe('Landing page interactions', () => {
     expect(kyotoCard.querySelector('img')).toHaveStyle({ objectPosition: 'center 30%' })
   })
 
-  it('renders true geo anchors, non-overlapping 7 clickable pin handles with leaders, and syncs details across all 7 pins', () => {
+  it('renders 7 true-projection clickable pins, region zoom views, and syncs details across all destinations', () => {
     render(<Harness />)
 
     const map = screen.getByTestId('world-map')
+    const svg = map.querySelector('svg')
+    expect(svg).toHaveAttribute('viewBox', '0 0 360 180')
+
     const pins = screen.getAllByRole('button', { name: /coordinate$/ })
     expect(pins).toHaveLength(7)
 
-    // 验证全部 7 个真实地理锚点遵循权威经纬度投影，且都有对应引线
+    // 验证 7 个可点击 Pin 的 style.left / style.top 与真实经纬度投影及 SVG 锚点严格一致
     const expectedCoords = {
       paris: [48.8606, 2.3376],
       tokyo: [35.6595, 139.7005],
@@ -266,30 +269,20 @@ describe('Landing page interactions', () => {
       iceland: [63.4186, -19.006],
     } as const
     Object.entries(expectedCoords).forEach(([id, [lat, lng]]) => {
+      const btn = map.querySelector(`button[data-pin-id="${id}"]`) as HTMLButtonElement | null
       const anchor = map.querySelector(`[data-geo-anchor="${id}"]`)
-      const leader = map.querySelector(`[data-pin-leader="${id}"]`)
+      expect(btn).not.toBeNull()
       expect(anchor).not.toBeNull()
-      expect(leader).not.toBeNull()
       const point = projectGeoToPercent(lat, lng)
+      expect(parseFloat(btn!.style.left)).toBeCloseTo(point.x, 3)
+      expect(parseFloat(btn!.style.top)).toBeCloseTo(point.y, 3)
+      expect(parseFloat(btn!.getAttribute('data-geo-x') || '')).toBeCloseTo(point.x, 3)
+      expect(parseFloat(btn!.getAttribute('data-geo-y') || '')).toBeCloseTo(point.y, 3)
       expect(parseFloat(anchor!.getAttribute('data-geo-x') || '')).toBeCloseTo(point.x, 3)
       expect(parseFloat(anchor!.getAttribute('data-geo-y') || '')).toBeCloseTo(point.y, 3)
     })
 
-    // 验证即使在 320px 手机宽度（地图约 296x148px）下，任意两个 28x28 Pin 手柄也不会重叠
-    const boxes = pins.map((pin) => ({
-      id: pin.getAttribute('data-pin-id'),
-      x: (parseFloat(pin.style.left) / 100) * 296,
-      y: (parseFloat(pin.style.top) / 100) * 148,
-    }))
-    for (let i = 0; i < boxes.length; i += 1) {
-      for (let j = i + 1; j < boxes.length; j += 1) {
-        const dx = Math.abs(boxes[i].x - boxes[j].x)
-        const dy = Math.abs(boxes[i].y - boxes[j].y)
-        expect(dx >= 28 || dy >= 28).toBe(true)
-      }
-    }
-
-    // 欧洲密集区仅当前项显示文字标签
+    // 仅当前激活项在地图上显示文字标签，避免邻近标签重叠
     expect(within(map).getByText('Paris')).toBeInTheDocument()
     expect(within(map).queryByText('Venice')).not.toBeInTheDocument()
     expect(within(map).queryByText('Santorini')).not.toBeInTheDocument()
@@ -316,6 +309,32 @@ describe('Landing page interactions', () => {
       expect(screen.getByTestId('map-cta')).toHaveAttribute('href', `/create?dest=${c.id}`)
       expect(screen.getByTestId('map-cta')).toHaveTextContent(`Lock the ${c.name} coordinate and create →`)
     })
+
+    // 切换欧洲放大视图：严格等比缩放 2:1 viewBox 并精准定位 5 个欧洲坐标
+    const regionSwitcher = screen.getByTestId('map-region-switcher')
+    fireEvent.click(within(regionSwitcher).getByRole('button', { name: 'Europe' }))
+    expect(svg).toHaveAttribute('viewBox', '144.00 19.80 86.40 43.20')
+    expect(screen.getAllByRole('button', { name: /coordinate$/ })).toHaveLength(5)
+    const swissGeo = projectGeoToPercent(46.6243, 8.0414)
+    const swissZoomedPin = map.querySelector('button[data-pin-id="swiss"]') as HTMLButtonElement
+    expect(parseFloat(swissZoomedPin.style.left)).toBeCloseTo(((swissGeo.x - 40) / 24) * 100, 3)
+    expect(parseFloat(swissZoomedPin.style.top)).toBeCloseTo(((swissGeo.y - 11) / 24) * 100, 3)
+    fireEvent.click(swissZoomedPin)
+    expect(screen.getByTestId('map-cta')).toHaveAttribute('href', '/create?dest=swiss')
+
+    // 切换日本放大视图：展示东京与京都 2 个坐标，并通过快捷选地条跨区域切回全球
+    fireEvent.click(within(regionSwitcher).getByRole('button', { name: 'Japan' }))
+    expect(svg).toHaveAttribute('viewBox', '295.20 43.20 43.20 21.60')
+    expect(screen.getAllByRole('button', { name: /coordinate$/ })).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Kyoto coordinate' }))
+    expect(screen.getByTestId('map-cta')).toHaveAttribute('href', '/create?dest=kyoto')
+
+    fireEvent.click(
+      within(screen.getByTestId('map-destination-list')).getByRole('button', { name: 'Select Paris' })
+    )
+    expect(svg).toHaveAttribute('viewBox', '0 0 360 180')
+    expect(screen.getAllByRole('button', { name: /coordinate$/ })).toHaveLength(7)
+    expect(screen.getByTestId('map-cta')).toHaveAttribute('href', '/create?dest=paris')
   })
 
   it('previews matching coordinates in the simulated search box', async () => {
@@ -344,6 +363,9 @@ describe('Landing page interactions', () => {
     const { container } = render(<Harness />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Tokyo' }))
+    expect(screen.getByRole('group', { name: 'Destinations' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Map region zoom' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Destination quick selector' })).toBeInTheDocument()
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /English/ }))
@@ -353,6 +375,9 @@ describe('Landing page interactions', () => {
       expect(screen.getByTestId('active-locale')).toHaveTextContent('zh')
     })
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('一张自拍，把你拍在世界任何角落。')
+    expect(screen.getByRole('group', { name: '目的地选择' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '地图区域缩放' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '目的地快速切换' })).toBeInTheDocument()
     expect(screen.getByTestId('hero-primary-cta')).toHaveTextContent('带着「东京」去创作 →')
     expect(screen.getByTestId('hero-primary-cta')).toHaveAttribute('href', '/create?dest=tokyo')
     expect(screen.getByText('告别 AI 塑料感。')).toBeInTheDocument()
@@ -370,6 +395,9 @@ describe('Landing page interactions', () => {
       expect(screen.getByTestId('active-locale')).toHaveTextContent('en')
     })
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('One selfie. Photographed anywhere on Earth.')
+    expect(screen.getByRole('group', { name: 'Destinations' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Map region zoom' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Destination quick selector' })).toBeInTheDocument()
     // 英文模式下除语言切换器目标标签外不得残留中文
     const text = container.textContent ?? ''
     expect(CJK_PATTERN.test(text.replace('中文', ''))).toBe(false)

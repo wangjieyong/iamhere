@@ -370,29 +370,105 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 4px;
+  height: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
   border-radius: 9999px;
+  cursor: pointer;
   color: var(--landing-muted);
   transition: color 150ms ease;
 }
 
-.pin:hover {
-  z-index: 4;
+.pin:hover,
+.pin:focus-visible {
+  z-index: 5;
   color: var(--landing-gps);
 }
 
+.pin:focus-visible {
+  outline: 2px solid var(--landing-amber);
+  outline-offset: 2px;
+}
+
 .pinActive {
-  z-index: 3;
+  z-index: 4;
   color: var(--landing-amber);
 }
 
 .pinCore {
-  width: 10px;
-  height: 10px;
+  flex-shrink: 0;
+  width: 4px;
+  height: 4px;
   border-radius: 9999px;
   background: currentColor;
-  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.06), 0 0 14px currentColor;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.08), 0 0 12px currentColor;
+  pointer-events: none;
+}
+
+.pinZoomed {
+  width: 14px;
+  height: 14px;
+}
+
+.pinZoomed .pinCore {
+  width: 10px;
+  height: 10px;
+}
+
+@media (min-width: 375px) {
+  .pin {
+    width: 6px;
+    height: 6px;
+  }
+
+  .pinCore {
+    width: 6px;
+    height: 6px;
+  }
+
+  .pinZoomed {
+    width: 14px;
+    height: 14px;
+  }
+
+  .pinZoomed .pinCore {
+    width: 10px;
+    height: 10px;
+  }
+}
+
+@media (min-width: 640px) {
+  .pin {
+    width: 10px;
+    height: 10px;
+  }
+
+  .pinCore {
+    width: 8px;
+    height: 8px;
+  }
+
+  .pinActive .pinCore {
+    width: 10px;
+    height: 10px;
+  }
+
+  .pinZoomed {
+    width: 24px;
+    height: 24px;
+  }
+
+  .pinZoomed .pinCore {
+    width: 10px;
+    height: 10px;
+  }
+
+  .pinZoomed.pinActive .pinCore {
+    width: 12px;
+    height: 12px;
+  }
 }
 
 .pinActive .pinCore {

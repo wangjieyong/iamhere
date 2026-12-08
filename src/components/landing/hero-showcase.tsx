@@ -60,7 +60,7 @@ export function HeroShowcase({ selected, onSelectDestination, onOpenCompare }: H
           </p>
 
           {/* 目的地缩略卡 */}
-          <div className="mt-7 grid grid-cols-4 gap-2 sm:gap-3" role="group" aria-label="Destinations">
+          <div className="mt-7 grid grid-cols-4 gap-2 sm:gap-3" role="group" aria-label={t('landing.hero.destinationGroup')}>
             {HERO_IMAGES.map((item) => {
               const isActive = item.id === selected.id
               return (

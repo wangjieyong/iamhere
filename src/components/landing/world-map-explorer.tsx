@@ -28,6 +28,8 @@ const CONTINENTS: [number, number][][] = [
   [[-168,66],[-165,60],[-158,58],[-152,60],[-145,60],[-136,57],[-130,52],[-125,49],[-124,42],[-118,34],[-112,30],[-110,24],[-105,20],[-97,16],[-92,15],[-88,16],[-84,10],[-80,9],[-83,14],[-87,17],[-90,19],[-91,18],[-95,19],[-97,25],[-93,30],[-89,29],[-84,30],[-81,25],[-80,32],[-76,35],[-74,40],[-70,42],[-66,44],[-64,46],[-60,46],[-66,50],[-60,52],[-56,52],[-58,55],[-62,58],[-65,60],[-68,58],[-73,62],[-78,62],[-77,58],[-80,55],[-85,55],[-90,57],[-93,58],[-95,60],[-97,64],[-102,68],[-110,68],[-118,69],[-125,70],[-133,69],[-140,70],[-148,70],[-156,71],[-162,70]],
   // 格陵兰
   [[-45,60],[-52,64],[-55,67],[-58,72],[-62,76],[-58,80],[-45,83],[-30,83],[-20,80],[-22,75],[-25,70],[-32,68],[-40,64]],
+  // 冰岛
+  [[-24,64],[-22,66],[-15,66],[-13,65],[-15,63.3],[-20,63.2],[-23,63.8]],
   // 南美
   [[-80,9],[-77,4],[-80,-3],[-81,-6],[-77,-12],[-72,-18],[-70,-25],[-71,-32],[-73,-38],[-74,-45],[-74,-52],[-69,-55],[-66,-55],[-68,-50],[-65,-47],[-64,-42],[-62,-39],[-58,-34],[-54,-30],[-48,-26],[-40,-22],[-39,-15],[-35,-9],[-38,-4],[-44,-2],[-50,0],[-52,4],[-60,8],[-66,11],[-72,12],[-78,8]],
   // 欧亚
@@ -39,7 +41,7 @@ const CONTINENTS: [number, number][][] = [
   // 东南亚群岛
   [[95,5],[100,2],[104,-3],[110,-7],[115,-8],[120,-9],[125,-9],[130,-8],[135,-6],[140,-8],[141,-4],[135,-2],[130,-1],[125,-2],[120,0],[115,3],[110,4],[105,5],[100,6]],
   // 日本
-  [[130,32],[133,34],[137,35],[140,36],[141,40],[142,44],[145,44],[143,41],[141,38],[138,34],[134,33]],
+  [[130,32],[132,34.5],[135.5,35.7],[138.5,37],[140.5,38],[141,41],[142,44.5],[145,44],[142.5,40.5],[141,37],[140.5,35.3],[138,34.6],[135,34.2],[133,33.5]],
   // 英国
   [[-5,50],[-3,53],[-5,56],[-3,58],[-1,57],[0,53],[1,51]],
   // 马达加斯加
@@ -52,24 +54,39 @@ const CONTINENTS: [number, number][][] = [
 const ANTARCTICA: [number, number][] = [[-180,-70],[-150,-73],[-120,-74],[-90,-73],[-60,-64],[-30,-70],[0,-70],[30,-69],[60,-67],[90,-66],[120,-66],[150,-69],[180,-70],[180,-90],[-180,-90]]
 
 const GRID_DEGREES = [-150, -120, -90, -60, -30, 0, 30, 60, 90, 120, 150]
+const ZOOM_V_GRID_DEGREES = Array.from({ length: 35 }, (_, i) => -170 + i * 10)
+const ZOOM_H_GRID_DEGREES = Array.from({ length: 17 }, (_, i) => -80 + i * 10)
+
+type MapRegion = 'global' | 'europe' | 'japan'
+
+const MAP_REGIONS: readonly MapRegion[] = ['global', 'europe', 'japan']
 
 /**
- * 为 7 个目的地按钮分配防碰撞交互手柄百分比位置（x/y），
- * 确保欧洲（巴黎/瑞士/威尼斯）与日本（京都/东京）在桌面与移动端均互不遮挡；
- * 真实经纬度仍以独立地理锚点与引线精确保留。
+ * 线性裁剪的 2:1 地图视口（百分比坐标系）。
+ * global 与全图 0–100% 完全等价；europe / japan 等比放大密集区域以消除邻近 Pin 遮挡。
  */
-const PIN_HANDLE_POSITIONS: Record<ShowcaseId, { x: number; y: number }> = {
-  iceland: { x: 26, y: 16 },
-  paris: { x: 33, y: 38 },
-  swiss: { x: 52, y: 14 },
-  venice: { x: 47, y: 64 },
-  santorini: { x: 67, y: 42 },
-  kyoto: { x: 78, y: 66 },
-  tokyo: { x: 86, y: 18 },
+const MAP_VIEWPORTS: Record<MapRegion, { minX: number; minY: number; span: number }> = {
+  global: { minX: 0, minY: 0, span: 100 },
+  europe: { minX: 40, minY: 11, span: 24 },
+  japan: { minX: 82, minY: 24, span: 12 },
 }
 
-function percentToSvgPoint(percent: { x: number; y: number }): { x: number; y: number } {
-  return { x: (percent.x / 100) * 360, y: (percent.y / 100) * 180 }
+function projectToRegionPercent(
+  lat: number,
+  lng: number,
+  region: MapRegion
+): { x: number; y: number; geoX: number; geoY: number; inView: boolean } {
+  const geo = projectGeoToPercent(lat, lng)
+  const vp = MAP_VIEWPORTS[region]
+  const x = ((geo.x - vp.minX) / vp.span) * 100
+  const y = ((geo.y - vp.minY) / vp.span) * 100
+  return {
+    x,
+    y,
+    geoX: geo.x,
+    geoY: geo.y,
+    inView: x >= 0 && x <= 100 && y >= 0 && y <= 100,
+  }
 }
 
 function toSvgPoint(lat: number, lng: number): { x: number; y: number } {
@@ -93,7 +110,24 @@ function routePath(from: ShowcaseDestination, to: ShowcaseDestination): string {
 export function WorldMapExplorer({ selected, onSelectDestination }: WorldMapExplorerProps) {
   const { t, locale } = useTranslation()
   const [query, setQuery] = useState('')
+  const [region, setRegion] = useState<MapRegion>('global')
   const name = localizedText(selected.name, locale)
+  const viewport = MAP_VIEWPORTS[region]
+  const svgScale = viewport.span / 100
+  const svgViewBox =
+    region === 'global'
+      ? '0 0 360 180'
+      : `${(viewport.minX * 3.6).toFixed(2)} ${(viewport.minY * 1.8).toFixed(2)} ${(viewport.span * 3.6).toFixed(2)} ${(viewport.span * 1.8).toFixed(2)}`
+  const vGridDegrees = region === 'global' ? GRID_DEGREES : ZOOM_V_GRID_DEGREES
+  const hGridDegrees = region === 'global' ? [-60, -30, 0, 30, 60] : ZOOM_H_GRID_DEGREES
+
+  const handleSelectDestination = (id: ShowcaseId) => {
+    const target = SHOWCASE_DESTINATIONS.find((item) => item.id === id)
+    if (target && !projectToRegionPercent(target.lat, target.lng, region).inView) {
+      setRegion('global')
+    }
+    onSelectDestination(id)
+  }
 
   const matches = useMemo(() => {
     const normalized = query.trim().toLowerCase()
@@ -152,7 +186,7 @@ export function WorldMapExplorer({ selected, onSelectDestination }: WorldMapExpl
                     type="button"
                     className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-[#f4f1ea] hover:bg-white/10"
                     onClick={() => {
-                      onSelectDestination(item.id)
+                      handleSelectDestination(item.id)
                       setQuery('')
                     }}
                   >
@@ -173,16 +207,39 @@ export function WorldMapExplorer({ selected, onSelectDestination }: WorldMapExpl
             </div>
           )}
 
-          <div className={`${styles.mapFrame} mt-4`} data-testid="world-map">
+          <div
+            className="mt-4 flex flex-wrap items-center gap-2"
+            role="group"
+            aria-label={t('landing.map.regionGroup')}
+            data-testid="map-region-switcher"
+          >
+            {MAP_REGIONS.map((item) => {
+              const active = region === item
+              return (
+                <button
+                  key={item}
+                  type="button"
+                  data-map-region={item}
+                  aria-pressed={active}
+                  onClick={() => setRegion(item)}
+                  className={`${styles.pill} ${active ? styles.pillActive : ''} rounded-full px-3 py-1 text-xs font-medium`}
+                >
+                  {t(`landing.map.region.${item}`)}
+                </button>
+              )
+            })}
+          </div>
+
+          <div className={`${styles.mapFrame} mt-3`} data-testid="world-map">
             <svg
               className={styles.mapSvg}
-              viewBox="0 0 360 180"
+              viewBox={svgViewBox}
               preserveAspectRatio="xMidYMid meet"
               role="img"
               aria-label={t('landing.map.mapLabel')}
             >
               {/* 经纬网格 */}
-              {GRID_DEGREES.map((degree) => (
+              {vGridDegrees.map((degree) => (
                 <line
                   key={`v${degree}`}
                   x1={degree + 180}
@@ -190,10 +247,10 @@ export function WorldMapExplorer({ selected, onSelectDestination }: WorldMapExpl
                   x2={degree + 180}
                   y2={180}
                   stroke="rgba(255,255,255,0.07)"
-                  strokeWidth={0.6}
+                  strokeWidth={(0.6 * svgScale).toFixed(3)}
                 />
               ))}
-              {[-60, -30, 0, 30, 60].map((degree) => (
+              {hGridDegrees.map((degree) => (
                 <line
                   key={`h${degree}`}
                   x1={0}
@@ -201,7 +258,7 @@ export function WorldMapExplorer({ selected, onSelectDestination }: WorldMapExpl
                   x2={360}
                   y2={90 - degree}
                   stroke="rgba(255,255,255,0.07)"
-                  strokeWidth={0.6}
+                  strokeWidth={(0.6 * svgScale).toFixed(3)}
                 />
               ))}
 
@@ -212,7 +269,7 @@ export function WorldMapExplorer({ selected, onSelectDestination }: WorldMapExpl
                   points={polygonPoints(points)}
                   fill="rgba(148,163,184,0.14)"
                   stroke="rgba(203,213,225,0.35)"
-                  strokeWidth={0.8}
+                  strokeWidth={(0.8 * svgScale).toFixed(3)}
                   strokeLinejoin="round"
                 />
               ))}
@@ -220,7 +277,7 @@ export function WorldMapExplorer({ selected, onSelectDestination }: WorldMapExpl
                 points={polygonPoints(ANTARCTICA)}
                 fill="rgba(148,163,184,0.14)"
                 stroke="rgba(203,213,225,0.35)"
-                strokeWidth={0.8}
+                strokeWidth={(0.8 * svgScale).toFixed(3)}
                 strokeLinejoin="round"
               />
 
@@ -231,42 +288,33 @@ export function WorldMapExplorer({ selected, onSelectDestination }: WorldMapExpl
                   d={routePath(selected, item)}
                   fill="none"
                   stroke="rgba(245,165,36,0.55)"
-                  strokeWidth={1}
-                  strokeDasharray="3 3"
+                  strokeWidth={(svgScale).toFixed(3)}
+                  strokeDasharray={`${(3 * svgScale).toFixed(2)} ${(3 * svgScale).toFixed(2)}`}
                   strokeLinecap="round"
                 />
               ))}
 
-              {/* 引线与真实地理锚点（锚点按真实经纬度投影，不可点击，避免与邻近手柄互挡） */}
+              {/* 真实地理锚点光晕（与可点击 Pin 中心完全重合） */}
               {SHOWCASE_DESTINATIONS.map((item) => {
-                const geoPercent = projectGeoToPercent(item.lat, item.lng)
-                const anchor = percentToSvgPoint(geoPercent)
-                const handle = percentToSvgPoint(PIN_HANDLE_POSITIONS[item.id])
+                const pos = projectToRegionPercent(item.lat, item.lng, region)
+                if (!pos.inView) return null
+                const anchor = toSvgPoint(item.lat, item.lng)
                 const isActive = item.id === selected.id
                 return (
                   <g key={item.id}>
-                    <line
-                      data-pin-leader={item.id}
-                      x1={anchor.x.toFixed(2)}
-                      y1={anchor.y.toFixed(2)}
-                      x2={handle.x.toFixed(2)}
-                      y2={handle.y.toFixed(2)}
-                      stroke={isActive ? 'rgba(245,165,36,0.75)' : 'rgba(148,163,184,0.4)'}
-                      strokeWidth={isActive ? 0.9 : 0.6}
-                    />
                     <circle
                       cx={anchor.x}
                       cy={anchor.y}
-                      r={isActive ? 5.5 : 3.2}
+                      r={((isActive ? 5.5 : 3.2) * svgScale).toFixed(3)}
                       fill={isActive ? 'rgba(245,165,36,0.18)' : 'rgba(56,189,248,0.14)'}
                     />
                     <circle
                       data-geo-anchor={item.id}
-                      data-geo-x={geoPercent.x.toFixed(4)}
-                      data-geo-y={geoPercent.y.toFixed(4)}
+                      data-geo-x={pos.geoX.toFixed(4)}
+                      data-geo-y={pos.geoY.toFixed(4)}
                       cx={anchor.x}
                       cy={anchor.y}
-                      r={isActive ? 2.2 : 1.5}
+                      r={((isActive ? 2.2 : 1.5) * svgScale).toFixed(3)}
                       fill={isActive ? '#f5a524' : '#38bdf8'}
                     />
                   </g>
@@ -274,24 +322,24 @@ export function WorldMapExplorer({ selected, onSelectDestination }: WorldMapExpl
               })}
             </svg>
 
-            {/* 可点击交互手柄：按防碰撞坐标分布，绝不互挡指针事件 */}
+            {/* 可点击 Pin：按钮中心直接由真实经纬度投影定位 */}
             {SHOWCASE_DESTINATIONS.map((item) => {
-              const geo = projectGeoToPercent(item.lat, item.lng)
-              const handle = PIN_HANDLE_POSITIONS[item.id]
+              const pos = projectToRegionPercent(item.lat, item.lng, region)
+              if (!pos.inView) return null
               const isActive = item.id === selected.id
               const label = formatMessage(t('landing.map.pinLabel'), {
                 destination: localizedText(item.name, locale),
               })
-              const labelBelow = handle.y < 28
+              const labelBelow = pos.y < 24
               return (
                 <button
                   key={item.id}
                   type="button"
                   data-pin-id={item.id}
-                  data-geo-x={geo.x.toFixed(4)}
-                  data-geo-y={geo.y.toFixed(4)}
-                  className={`${styles.pin} ${isActive ? styles.pinActive : ''}`}
-                  style={{ left: `${handle.x}%`, top: `${handle.y}%` }}
+                  data-geo-x={pos.geoX.toFixed(4)}
+                  data-geo-y={pos.geoY.toFixed(4)}
+                  className={`${styles.pin} ${region !== 'global' ? styles.pinZoomed : ''} ${isActive ? styles.pinActive : ''}`}
+                  style={{ left: `${pos.x}%`, top: `${pos.y}%` }}
                   aria-label={label}
                   aria-pressed={isActive}
                   title={label}
@@ -305,6 +353,32 @@ export function WorldMapExplorer({ selected, onSelectDestination }: WorldMapExpl
                       {localizedText(item.name, locale)}
                     </span>
                   )}
+                </button>
+              )
+            })}
+          </div>
+
+          {/* 7 目的地快捷选地条：便于移动端/单手直选任意坐标 */}
+          <div
+            className="mt-3 flex flex-wrap gap-2"
+            role="group"
+            aria-label={t('landing.map.quickSelectLabel')}
+            data-testid="map-destination-list"
+          >
+            {SHOWCASE_DESTINATIONS.map((item) => {
+              const active = item.id === selected.id
+              const itemName = localizedText(item.name, locale)
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-quick-dest={item.id}
+                  aria-label={formatMessage(t('landing.map.quickDestAria'), { destination: itemName })}
+                  aria-pressed={active}
+                  onClick={() => handleSelectDestination(item.id)}
+                  className={`${styles.pill} ${active ? styles.pillActive : ''} rounded-full px-3 py-1.5 text-xs font-medium`}
+                >
+                  {itemName}
                 </button>
               )
             })}
