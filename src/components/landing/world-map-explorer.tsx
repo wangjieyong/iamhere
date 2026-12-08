@@ -53,6 +53,25 @@ const ANTARCTICA: [number, number][] = [[-180,-70],[-150,-73],[-120,-74],[-90,-7
 
 const GRID_DEGREES = [-150, -120, -90, -60, -30, 0, 30, 60, 90, 120, 150]
 
+/**
+ * 为 7 个目的地按钮分配防碰撞交互手柄百分比位置（x/y），
+ * 确保欧洲（巴黎/瑞士/威尼斯）与日本（京都/东京）在桌面与移动端均互不遮挡；
+ * 真实经纬度仍以独立地理锚点与引线精确保留。
+ */
+const PIN_HANDLE_POSITIONS: Record<ShowcaseId, { x: number; y: number }> = {
+  iceland: { x: 26, y: 16 },
+  paris: { x: 33, y: 38 },
+  swiss: { x: 52, y: 14 },
+  venice: { x: 47, y: 64 },
+  santorini: { x: 67, y: 42 },
+  kyoto: { x: 78, y: 66 },
+  tokyo: { x: 86, y: 18 },
+}
+
+function percentToSvgPoint(percent: { x: number; y: number }): { x: number; y: number } {
+  return { x: (percent.x / 100) * 360, y: (percent.y / 100) * 180 }
+}
+
 function toSvgPoint(lat: number, lng: number): { x: number; y: number } {
   const { x, y } = projectGeoToPercent(lat, lng)
   return { x: (x / 100) * 360, y: (y / 100) * 180 }
@@ -218,42 +237,74 @@ export function WorldMapExplorer({ selected, onSelectDestination }: WorldMapExpl
                 />
               ))}
 
-              {/* Pin 光晕 */}
+              {/* 引线与真实地理锚点（锚点按真实经纬度投影，不可点击，避免与邻近手柄互挡） */}
               {SHOWCASE_DESTINATIONS.map((item) => {
-                const point = toSvgPoint(item.lat, item.lng)
+                const geoPercent = projectGeoToPercent(item.lat, item.lng)
+                const anchor = percentToSvgPoint(geoPercent)
+                const handle = percentToSvgPoint(PIN_HANDLE_POSITIONS[item.id])
                 const isActive = item.id === selected.id
                 return (
-                  <circle
-                    key={item.id}
-                    cx={point.x}
-                    cy={point.y}
-                    r={isActive ? 6 : 3.5}
-                    fill={isActive ? 'rgba(245,165,36,0.18)' : 'rgba(56,189,248,0.14)'}
-                  />
+                  <g key={item.id}>
+                    <line
+                      data-pin-leader={item.id}
+                      x1={anchor.x.toFixed(2)}
+                      y1={anchor.y.toFixed(2)}
+                      x2={handle.x.toFixed(2)}
+                      y2={handle.y.toFixed(2)}
+                      stroke={isActive ? 'rgba(245,165,36,0.75)' : 'rgba(148,163,184,0.4)'}
+                      strokeWidth={isActive ? 0.9 : 0.6}
+                    />
+                    <circle
+                      cx={anchor.x}
+                      cy={anchor.y}
+                      r={isActive ? 5.5 : 3.2}
+                      fill={isActive ? 'rgba(245,165,36,0.18)' : 'rgba(56,189,248,0.14)'}
+                    />
+                    <circle
+                      data-geo-anchor={item.id}
+                      data-geo-x={geoPercent.x.toFixed(4)}
+                      data-geo-y={geoPercent.y.toFixed(4)}
+                      cx={anchor.x}
+                      cy={anchor.y}
+                      r={isActive ? 2.2 : 1.5}
+                      fill={isActive ? '#f5a524' : '#38bdf8'}
+                    />
+                  </g>
                 )
               })}
             </svg>
 
-            {/* 可点击 Pin：按真实经纬度百分比定位 */}
+            {/* 可点击交互手柄：按防碰撞坐标分布，绝不互挡指针事件 */}
             {SHOWCASE_DESTINATIONS.map((item) => {
-              const { x, y } = projectGeoToPercent(item.lat, item.lng)
+              const geo = projectGeoToPercent(item.lat, item.lng)
+              const handle = PIN_HANDLE_POSITIONS[item.id]
               const isActive = item.id === selected.id
               const label = formatMessage(t('landing.map.pinLabel'), {
                 destination: localizedText(item.name, locale),
               })
+              const labelBelow = handle.y < 28
               return (
                 <button
                   key={item.id}
                   type="button"
+                  data-pin-id={item.id}
+                  data-geo-x={geo.x.toFixed(4)}
+                  data-geo-y={geo.y.toFixed(4)}
                   className={`${styles.pin} ${isActive ? styles.pinActive : ''}`}
-                  style={{ left: `${x}%`, top: `${y}%` }}
+                  style={{ left: `${handle.x}%`, top: `${handle.y}%` }}
                   aria-label={label}
                   aria-pressed={isActive}
                   title={label}
                   onClick={() => onSelectDestination(item.id)}
                 >
                   <span className={styles.pinCore} aria-hidden="true" />
-                  {isActive && <span className={`${styles.pinLabel} ${styles.mono}`}>{localizedText(item.name, locale)}</span>}
+                  {isActive && (
+                    <span
+                      className={`${styles.pinLabel} ${labelBelow ? styles.pinLabelBelow : ''} ${styles.mono}`}
+                    >
+                      {localizedText(item.name, locale)}
+                    </span>
+                  )}
                 </button>
               )
             })}

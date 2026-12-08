@@ -16,13 +16,13 @@ interface UserAvatarProps {
 const LOGIN_BUTTON_CLASS: Record<SharedTheme, string> = {
   light: "",
   dark:
-    "border-white/20 bg-white/5 text-gray-100 hover:bg-white/10 hover:text-amber-300 backdrop-blur",
+    "shrink-0 whitespace-nowrap px-2.5 text-xs sm:px-3 sm:text-sm border-white/20 bg-white/5 text-gray-100 hover:bg-white/10 hover:text-amber-300 backdrop-blur",
 }
 
 const TRIGGER_CLASS: Record<SharedTheme, string> = {
   light: "flex items-center space-x-2 p-2 rounded-lg hover:bg-accent transition-colors",
   dark:
-    "flex items-center space-x-2 p-2 rounded-lg text-gray-100 hover:bg-white/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70",
+    "shrink-0 whitespace-nowrap flex items-center space-x-2 p-1.5 sm:p-2 rounded-lg text-gray-100 hover:bg-white/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70",
 }
 
 const AVATAR_FALLBACK_CLASS: Record<SharedTheme, string> = {

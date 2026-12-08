@@ -14,12 +14,12 @@ interface LanguageSwitcherProps {
 
 const TEXT_CLASS: Record<SharedTheme, string> = {
   light: 'text-sm font-medium hover:text-primary transition-colors flex items-center gap-1',
-  dark: 'text-sm font-medium text-gray-200 hover:text-amber-300 transition-colors flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 backdrop-blur focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70',
+  dark: 'shrink-0 whitespace-nowrap text-xs sm:text-sm font-medium text-gray-200 hover:text-amber-300 transition-colors flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 sm:px-3 sm:py-1.5 backdrop-blur focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70',
 };
 
 const PLACEHOLDER_CLASS: Record<SharedTheme, string> = {
   light: 'text-sm font-medium text-gray-400 flex items-center gap-1',
-  dark: 'text-sm font-medium text-gray-400 flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-3 py-1.5',
+  dark: 'shrink-0 whitespace-nowrap text-xs sm:text-sm font-medium text-gray-400 flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 sm:px-3 sm:py-1.5',
 };
 
 export function LanguageSwitcher({ theme = 'light', reloadOnSwitch = true }: LanguageSwitcherProps) {

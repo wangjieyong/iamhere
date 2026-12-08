@@ -9,34 +9,79 @@ import {
   resolveShowcaseDestination,
 } from '@/lib/showcase-data';
 
-describe('showcase-data contract', () => {
-  it('defines the 7 required destinations with bilingual fields, local photos and coordinates', () => {
-    expect(SHOWCASE_DESTINATIONS.map((item) => item.id)).toEqual([
-      'paris',
-      'tokyo',
-      'santorini',
-      'swiss',
-      'venice',
-      'kyoto',
-      'iceland',
-    ]);
+const AUTHORITATIVE_DESTINATIONS = [
+  {
+    id: 'paris',
+    lat: 48.8606,
+    lng: 2.3376,
+    image: '/images/showcase/after-female-paris.jpg',
+    categories: ['city', 'couple'],
+  },
+  {
+    id: 'tokyo',
+    lat: 35.6595,
+    lng: 139.7005,
+    image: '/images/showcase/after-female-tokyo.jpg',
+    categories: ['city', 'night'],
+  },
+  {
+    id: 'santorini',
+    lat: 36.4618,
+    lng: 25.3753,
+    image: '/images/showcase/after-female-santorini.jpg',
+    categories: ['nature', 'couple'],
+  },
+  {
+    id: 'swiss',
+    lat: 46.6243,
+    lng: 8.0414,
+    image: '/images/showcase/after-female-swiss.jpg',
+    categories: ['nature'],
+  },
+  {
+    id: 'venice',
+    lat: 45.4408,
+    lng: 12.3155,
+    image: '/images/showcase/after-male-venice.jpg',
+    categories: ['city', 'night'],
+  },
+  {
+    id: 'kyoto',
+    lat: 35.0037,
+    lng: 135.7783,
+    image: '/images/showcase/gallery-kyoto-couple.jpg',
+    categories: ['city', 'night', 'couple'],
+  },
+  {
+    id: 'iceland',
+    lat: 63.4186,
+    lng: -19.006,
+    image: '/images/showcase/gallery-iceland-aurora.jpg',
+    categories: ['nature', 'night', 'couple'],
+  },
+] as const;
 
-    SHOWCASE_DESTINATIONS.forEach((item) => {
+describe('showcase-data contract', () => {
+  it('defines the 7 required destinations matching authoritative coordinates, images and categories', () => {
+    expect(SHOWCASE_DESTINATIONS.map((item) => item.id)).toEqual(
+      AUTHORITATIVE_DESTINATIONS.map((item) => item.id)
+    );
+
+    AUTHORITATIVE_DESTINATIONS.forEach((expected) => {
+      const actual = getShowcaseDestination(expected.id);
+      expect(actual).not.toBeNull();
       ['name', 'subtitle', 'address', 'description', 'tag'].forEach((field) => {
-        const text = item[field as 'name'];
+        const text = actual![field as 'name'];
         expect(text.zh.length).toBeGreaterThan(0);
         expect(text.en.length).toBeGreaterThan(0);
       });
-      expect(item.image.startsWith('/images/showcase/')).toBe(true);
-      expect(Number.isFinite(item.lat)).toBe(true);
-      expect(Number.isFinite(item.lng)).toBe(true);
-      expect(item.social.body.zh.length).toBeGreaterThan(0);
-      expect(item.social.body.en.length).toBeGreaterThan(0);
-      expect(item.categories.length).toBeGreaterThan(0);
+      expect(actual!.lat).toBe(expected.lat);
+      expect(actual!.lng).toBe(expected.lng);
+      expect(actual!.image).toBe(expected.image);
+      expect(actual!.categories).toEqual(expected.categories);
+      expect(actual!.social.body.zh.length).toBeGreaterThan(0);
+      expect(actual!.social.body.en.length).toBeGreaterThan(0);
     });
-
-    expect(getShowcaseDestination('paris')?.lat).toBeCloseTo(48.8566);
-    expect(getShowcaseDestination('iceland')?.lng).toBeCloseTo(-19.006);
   });
 
   it('maps all 9 local showcase photos, including only real before/after pairs', () => {
@@ -66,8 +111,8 @@ describe('showcase-data contract', () => {
 
   it('resolves showcase ids first, then popular location ids, and returns null otherwise', () => {
     expect(resolveShowcaseDestination(' paris ', 'en')).toEqual({
-      lat: 48.8566,
-      lng: 2.3522,
+      lat: 48.8606,
+      lng: 2.3376,
       name: 'Paris',
       address: 'Seine River Bank, Paris, France',
     });
@@ -94,12 +139,12 @@ describe('showcase-data contract', () => {
     expect(projectGeoToPercent(0, 0)).toEqual({ x: 50, y: 50 });
     expect(projectGeoToPercent(90, -180)).toEqual({ x: 0, y: 0 });
     expect(projectGeoToPercent(-90, 180)).toEqual({ x: 100, y: 100 });
-    const paris = projectGeoToPercent(48.8566, 2.3522);
-    expect(paris.x).toBeCloseTo(50.6534, 3);
-    expect(paris.y).toBeCloseTo(22.8574, 3);
-    const iceland = projectGeoToPercent(63.4194, -19.006);
-    expect(iceland.x).toBeCloseTo(44.7209, 3);
-    expect(iceland.y).toBeCloseTo(14.767, 3);
+    const paris = projectGeoToPercent(48.8606, 2.3376);
+    expect(paris.x).toBeCloseTo(50.6493, 3);
+    expect(paris.y).toBeCloseTo(22.8552, 3);
+    const iceland = projectGeoToPercent(63.4186, -19.006);
+    expect(iceland.x).toBeCloseTo(44.7206, 3);
+    expect(iceland.y).toBeCloseTo(14.7674, 3);
 
     SHOWCASE_DESTINATIONS.forEach((item) => {
       const point = projectGeoToPercent(item.lat, item.lng);

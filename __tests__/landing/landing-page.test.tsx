@@ -92,7 +92,7 @@ describe('Landing page interactions', () => {
     expect(screen.getByTestId('hero-primary-cta')).toHaveAttribute('href', '/create?dest=paris')
     expect(screen.getByTestId('hero-primary-cta')).toHaveTextContent('Create with Paris →')
     expect(root).toHaveStyle({ '--ambient-primary': '#ff9a4d' })
-    expect(within(stage).getByText(/GPS 48\.8566, 2\.3522/)).toBeInTheDocument()
+    expect(within(stage).getByText(/GPS 48\.8606, 2\.3376/)).toBeInTheDocument()
     expect(screen.getByTestId('hero-social-card')).toHaveTextContent('@lina.travels')
 
     const tokyoThumb = screen.getByRole('button', { name: 'Tokyo' })
@@ -117,6 +117,10 @@ describe('Landing page interactions', () => {
 
     const dialog = await screen.findByRole('dialog')
     expect(dialog).toBeInTheDocument()
+    expect(dialog.className).toContain('max-h-[90dvh]')
+    expect(dialog.className).toContain('overflow-hidden')
+    const dialogBody = within(dialog).getByTestId('showcase-dialog-body')
+    expect(dialogBody.className).toContain('overflow-y-auto')
     expect(within(dialog).getByText('Paris · Original vs. Result')).toBeInTheDocument()
     const sources = imageSources(dialog)
     expect(sources.some((src) => src.includes('before-female-bedroom.jpg'))).toBe(true)
@@ -230,11 +234,11 @@ describe('Landing page interactions', () => {
     expectCards(['paris', 'tokyo', 'venice', 'kyoto'])
     expect(screen.getByTestId('gallery-count')).toHaveTextContent('4 photos')
     clickFilter('Blue Hour')
-    expectCards(['paris', 'tokyo', 'venice', 'iceland'])
+    expectCards(['tokyo', 'venice', 'kyoto', 'iceland'])
     clickFilter('Islands & Alps')
     expectCards(['santorini', 'swiss', 'iceland'])
     clickFilter('Couples & Aurora')
-    expectCards(['paris', 'santorini', 'venice', 'kyoto'])
+    expectCards(['paris', 'santorini', 'kyoto', 'iceland'])
     clickFilter('All')
     expectCards(['paris', 'tokyo', 'santorini', 'swiss', 'venice', 'kyoto', 'iceland'])
 
@@ -244,38 +248,74 @@ describe('Landing page interactions', () => {
     expect(kyotoCard.querySelector('img')).toHaveStyle({ objectPosition: 'center 30%' })
   })
 
-  it('places 7 map pins by true coordinates and syncs the detail panel and CTA', () => {
+  it('renders true geo anchors, non-overlapping 7 clickable pin handles with leaders, and syncs details across all 7 pins', () => {
     render(<Harness />)
 
+    const map = screen.getByTestId('world-map')
     const pins = screen.getAllByRole('button', { name: /coordinate$/ })
     expect(pins).toHaveLength(7)
 
-    const expected = { paris: [48.8566, 2.3522], tokyo: [35.6595, 139.7005], iceland: [63.4194, -19.006] }
-    Object.entries(expected).forEach(([id, [lat, lng]]) => {
-      const pin = pins.find((node) => node.getAttribute('aria-label') === `${id[0].toUpperCase()}${id.slice(1)} coordinate`)
-      expect(pin).toBeDefined()
+    // 验证全部 7 个真实地理锚点遵循权威经纬度投影，且都有对应引线
+    const expectedCoords = {
+      paris: [48.8606, 2.3376],
+      tokyo: [35.6595, 139.7005],
+      santorini: [36.4618, 25.3753],
+      swiss: [46.6243, 8.0414],
+      venice: [45.4408, 12.3155],
+      kyoto: [35.0037, 135.7783],
+      iceland: [63.4186, -19.006],
+    } as const
+    Object.entries(expectedCoords).forEach(([id, [lat, lng]]) => {
+      const anchor = map.querySelector(`[data-geo-anchor="${id}"]`)
+      const leader = map.querySelector(`[data-pin-leader="${id}"]`)
+      expect(anchor).not.toBeNull()
+      expect(leader).not.toBeNull()
       const point = projectGeoToPercent(lat, lng)
-      expect(parseFloat(pin!.style.left)).toBeCloseTo(point.x, 4)
-      expect(parseFloat(pin!.style.top)).toBeCloseTo(point.y, 4)
+      expect(parseFloat(anchor!.getAttribute('data-geo-x') || '')).toBeCloseTo(point.x, 3)
+      expect(parseFloat(anchor!.getAttribute('data-geo-y') || '')).toBeCloseTo(point.y, 3)
     })
 
+    // 验证即使在 320px 手机宽度（地图约 296x148px）下，任意两个 28x28 Pin 手柄也不会重叠
+    const boxes = pins.map((pin) => ({
+      id: pin.getAttribute('data-pin-id'),
+      x: (parseFloat(pin.style.left) / 100) * 296,
+      y: (parseFloat(pin.style.top) / 100) * 148,
+    }))
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        const dx = Math.abs(boxes[i].x - boxes[j].x)
+        const dy = Math.abs(boxes[i].y - boxes[j].y)
+        expect(dx >= 28 || dy >= 28).toBe(true)
+      }
+    }
+
     // 欧洲密集区仅当前项显示文字标签
-    const map = screen.getByTestId('world-map')
     expect(within(map).getByText('Paris')).toBeInTheDocument()
     expect(within(map).queryByText('Venice')).not.toBeInTheDocument()
     expect(within(map).queryByText('Santorini')).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Iceland coordinate' }))
-
-    expect(screen.getByRole('button', { name: 'Iceland coordinate' })).toHaveAttribute('aria-pressed', 'true')
-    expect(within(map).getByText('Iceland')).toBeInTheDocument()
-    expect(within(map).queryByText('Paris')).not.toBeInTheDocument()
+    // 逐一点击全部 7 个 Pin，校验详情面板与 CTA 精确同步
+    const expectedDetailCases = [
+      { id: 'iceland', label: 'Iceland coordinate', name: 'Iceland', lat: '63.4186', lng: '-19.0060', img: 'gallery-iceland-aurora.jpg' },
+      { id: 'swiss', label: 'Switzerland coordinate', name: 'Switzerland', lat: '46.6243', lng: '8.0414', img: 'after-female-swiss.jpg' },
+      { id: 'venice', label: 'Venice coordinate', name: 'Venice', lat: '45.4408', lng: '12.3155', img: 'after-male-venice.jpg' },
+      { id: 'santorini', label: 'Santorini coordinate', name: 'Santorini', lat: '36.4618', lng: '25.3753', img: 'after-female-santorini.jpg' },
+      { id: 'kyoto', label: 'Kyoto coordinate', name: 'Kyoto', lat: '35.0037', lng: '135.7783', img: 'gallery-kyoto-couple.jpg' },
+      { id: 'tokyo', label: 'Tokyo coordinate', name: 'Tokyo', lat: '35.6595', lng: '139.7005', img: 'after-female-tokyo.jpg' },
+      { id: 'paris', label: 'Paris coordinate', name: 'Paris', lat: '48.8606', lng: '2.3376', img: 'after-female-paris.jpg' },
+    ]
     const detail = screen.getByTestId('map-detail')
-    expect(imageSources(detail)[0]).toContain('gallery-iceland-aurora.jpg')
-    expect(within(detail).getByText('63.4194')).toBeInTheDocument()
-    expect(within(detail).getByText('-19.0060')).toBeInTheDocument()
-    expect(screen.getByTestId('map-cta')).toHaveAttribute('href', '/create?dest=iceland')
-    expect(screen.getByTestId('map-cta')).toHaveTextContent('Lock the Iceland coordinate and create →')
+    expectedDetailCases.forEach((c) => {
+      const btn = screen.getByRole('button', { name: c.label })
+      fireEvent.click(btn)
+      expect(btn).toHaveAttribute('aria-pressed', 'true')
+      expect(within(map).getByText(c.name)).toBeInTheDocument()
+      expect(imageSources(detail)[0]).toContain(c.img)
+      expect(within(detail).getByText(c.lat)).toBeInTheDocument()
+      expect(within(detail).getByText(c.lng)).toBeInTheDocument()
+      expect(screen.getByTestId('map-cta')).toHaveAttribute('href', `/create?dest=${c.id}`)
+      expect(screen.getByTestId('map-cta')).toHaveTextContent(`Lock the ${c.name} coordinate and create →`)
+    })
   })
 
   it('previews matching coordinates in the simulated search box', async () => {
@@ -340,13 +380,26 @@ describe('Landing page interactions', () => {
     navigation.stop()
   })
 
-  it('renders the dark language switcher and sign-in entry for guests', () => {
+  it('renders the dark language switcher and sign-in entry for guests with compact 320px guards', () => {
     render(<LandingPage />)
 
-    expect(screen.getByRole('link', { name: 'Login' })).toHaveAttribute('href', '/auth/signin')
+    const langButton = screen.getByRole('button', { name: /English/ })
+    expect(langButton.className).toContain('whitespace-nowrap')
+    expect(langButton.className).toContain('shrink-0')
+
+    const loginLink = screen.getByRole('link', { name: 'Login' })
+    expect(loginLink).toHaveAttribute('href', '/auth/signin')
+    expect(loginLink.querySelector('button')?.className).toContain('whitespace-nowrap')
+    expect(loginLink.querySelector('button')?.className).toContain('shrink-0')
+
     expect(screen.getAllByRole('link', { name: /My Gallery/ })[0]).toHaveAttribute('href', '/gallery')
-    expect(screen.getAllByRole('link', { name: 'Try Free' })[0]).toHaveAttribute('href', '/create?dest=paris')
-    expect(screen.getByRole('button', { name: 'Open navigation menu' })).toBeInTheDocument()
+    const tryFree = screen.getAllByRole('link', { name: 'Try Free' })[0]
+    expect(tryFree).toHaveAttribute('href', '/create?dest=paris')
+    expect(tryFree.className).toContain('md:inline-flex')
+
+    const menuButton = screen.getByRole('button', { name: 'Open navigation menu' })
+    expect(menuButton).toBeInTheDocument()
+    expect(menuButton.className).toContain('shrink-0')
     expect(screen.getAllByRole('link', { name: /Compare/ })[0]).toHaveAttribute('href', '#compare')
   })
 })

@@ -56,11 +56,11 @@ export function LandingHeader({ selectedDestId }: LandingHeaderProps) {
 
   return (
     <header className="sticky top-0 z-40 border-b border-white/5 bg-[#08090d]/80 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:px-8">
         {/* 品牌 */}
-        <Link href="/" className="flex shrink-0 items-center gap-2" aria-label="SnapThere">
+        <Link href="/" className="flex shrink-0 items-center gap-1.5 whitespace-nowrap sm:gap-2" aria-label="SnapThere">
           <span
-            className="flex h-8 w-8 items-center justify-center rounded-lg"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg sm:h-8 sm:w-8"
             style={{
               background: 'linear-gradient(135deg, #f5a524, #ff7e47)',
               color: '#1a1206',
@@ -68,7 +68,7 @@ export function LandingHeader({ selectedDestId }: LandingHeaderProps) {
           >
             <Camera className="h-4 w-4" strokeWidth={2.4} />
           </span>
-          <span className="text-lg font-bold tracking-tight text-[#f4f1ea]">SnapThere</span>
+          <span className="text-base font-bold tracking-tight text-[#f4f1ea] sm:text-lg">SnapThere</span>
         </Link>
 
         {/* 桌面锚点导航 */}
@@ -80,18 +80,18 @@ export function LandingHeader({ selectedDestId }: LandingHeaderProps) {
         </nav>
 
         {/* 动作区 */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
           <LanguageSwitcher theme="dark" reloadOnSwitch={false} />
           <UserAvatar theme="dark" />
           <Link
             href={createHref}
-            className={`${styles.primaryButton} hidden h-9 items-center rounded-full px-4 text-sm font-semibold sm:inline-flex`}
+            className={`${styles.primaryButton} hidden h-9 shrink-0 items-center rounded-full px-4 text-sm font-semibold md:inline-flex`}
           >
             {t('landing.nav.tryFree')}
           </Link>
           <button
             type="button"
-            className={`${styles.ghostButton} flex h-9 w-9 items-center justify-center rounded-full lg:hidden`}
+            className={`${styles.ghostButton} flex h-9 w-9 shrink-0 items-center justify-center rounded-full lg:hidden`}
             aria-label={menuOpen ? t('landing.nav.closeMenu') : t('landing.nav.menu')}
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((open) => !open)}
