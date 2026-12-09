@@ -5,6 +5,8 @@
  * - 纯数据 + 纯函数：不读取 Token、浏览器对象，也不发网络请求。
  * - 坐标、样片路径与分类均固定于此，首页与创作页共用同一解析结果。
  * - 返回的创作页地点直接复用 `src/lib/mapbox.ts` 的 `Location` 结构。
+ * - 展示专用字段（heroName / lighting / mapPosition 等）只服务于首页视觉，
+ *   不参与创作页预填；真实经纬度、name、address 仍是创作闭环的唯一来源。
  */
 import type { Location, MapboxLanguage } from './mapbox'
 import { POPULAR_LOCATIONS, popularLocationToLocation } from './popular-locations'
@@ -30,7 +32,20 @@ export interface ShowcaseAmbientLight {
 export interface ShowcaseSocial {
   username: string
   body: LocalizedText
+  /** 评论下方的来源说明（旧字段保留） */
   context: LocalizedText
+  /** 好友通知渠道（如「来自好友分享」） */
+  channel: LocalizedText
+  time: LocalizedText
+  likes: number
+  /** 完整静态 CSS 渐变，作为首字头像背景 */
+  avatarGradient: string
+}
+
+/** 地图 Pin 的纯视觉百分比位置，不参与创作预填 */
+export interface ShowcaseMapPosition {
+  x: number
+  y: number
 }
 
 export interface ShowcaseDestination {
@@ -40,7 +55,10 @@ export interface ShowcaseDestination {
   address: LocalizedText
   description: LocalizedText
   tag: LocalizedText
+  /** 完整 EXIF（如 `35mm · f/1.8 · ISO 200 · 1/500s`） */
   exif: string
+  /** HUD 与画廊卡片使用的相机短参数（如 `35mm f/1.8`） */
+  camera: string
   lat: number
   lng: number
   ambientLight: ShowcaseAmbientLight
@@ -49,6 +67,20 @@ export interface ShowcaseDestination {
   beforeImage?: `/images/showcase/${string}`
   categories: ShowcaseCategory[]
   social: ShowcaseSocial
+  /** Hero 缩略卡与四城矩阵使用的短名（如 `巴黎·塞纳河`） */
+  heroName: LocalizedText
+  /** 光影副标（如 `日落金光`），同时用于画廊 EXIF 与矩阵药丸 */
+  lighting: LocalizedText
+  /** 画廊左上角场景标签 */
+  sceneLabel: LocalizedText
+  /** 画廊卡片地点展示名，独立于创作页预填使用的 address */
+  galleryLocation: LocalizedText
+  /** 地图右侧预览卡标题 */
+  mapTitle: LocalizedText
+  /** 地图内嵌搜索胶囊显示的当前地标检索词 */
+  searchTerm: LocalizedText
+  /** 地图 Pin 的视觉位置（百分比） */
+  mapPosition: ShowcaseMapPosition
 }
 
 const FEMALE_BEFORE = '/images/showcase/before-female-bedroom.jpg' as const
@@ -66,6 +98,7 @@ export const SHOWCASE_DESTINATIONS: ShowcaseDestination[] = [
     },
     tag: { zh: '城市漫步 · 日落', en: 'City Walk · Sunset' },
     exif: '35mm · f/1.8 · ISO 200 · 1/500s',
+    camera: '35mm f/1.8',
     lat: 48.8606,
     lng: 2.3376,
     ambientLight: { primary: '#ff9a4d', secondary: '#7a3b1e' },
@@ -79,7 +112,18 @@ export const SHOWCASE_DESTINATIONS: ShowcaseDestination[] = [
         en: 'Wait, that is me? The Seine sunset is doing a lot of heavy lifting here.',
       },
       context: { zh: '来自卧室自拍 · 巴黎', en: 'From a bedroom selfie · Paris' },
+      channel: { zh: '来自好友分享', en: 'Shared by a friend' },
+      time: { zh: '刚刚', en: 'Just now' },
+      likes: 148,
+      avatarGradient: 'linear-gradient(135deg, #f5a524 0%, #ff7e47 100%)',
     },
+    heroName: { zh: '巴黎·塞纳河', en: 'Paris, Seine' },
+    lighting: { zh: '日落金光', en: 'Golden Hour' },
+    sceneLabel: { zh: '独行旅拍', en: 'Solo Travel Portrait' },
+    galleryLocation: { zh: '法国 · 巴黎塞纳河畔', en: 'France · Seine Riverside, Paris' },
+    mapTitle: { zh: '巴黎 · 塞纳河畔咖啡馆', en: 'Paris · Seine Riverside Café' },
+    searchTerm: { zh: 'Eiffel Tower, Paris, France', en: 'Eiffel Tower, Paris, France' },
+    mapPosition: { x: 34, y: 41 },
   },
   {
     id: 'tokyo',
@@ -92,6 +136,7 @@ export const SHOWCASE_DESTINATIONS: ShowcaseDestination[] = [
     },
     tag: { zh: '夜色蓝调 · 雨夜', en: 'Blue Hour · Rainy Night' },
     exif: '50mm · f/1.4 · ISO 1600 · 1/60s',
+    camera: '50mm f/1.4',
     lat: 35.6595,
     lng: 139.7005,
     ambientLight: { primary: '#38bdf8', secondary: '#1d3a8a' },
@@ -105,7 +150,18 @@ export const SHOWCASE_DESTINATIONS: ShowcaseDestination[] = [
         en: 'The original was a random shot at home. This looks like a film still. The rainy night mood is unreal.',
       },
       context: { zh: '来自卧室自拍 · 东京', en: 'From a bedroom selfie · Tokyo' },
+      channel: { zh: '来自好友分享', en: 'Shared by a friend' },
+      time: { zh: '3 分钟前', en: '3 min ago' },
+      likes: 219,
+      avatarGradient: 'linear-gradient(135deg, #38bdf8 0%, #6366f1 100%)',
     },
+    heroName: { zh: '东京·涩谷', en: 'Tokyo, Shibuya' },
+    lighting: { zh: '雨后蓝调', en: 'Blue Hour' },
+    sceneLabel: { zh: '雨夜街拍', en: 'Rainy Night Street Shot' },
+    galleryLocation: { zh: '日本 · 东京涩谷十字路口', en: 'Japan · Shibuya Crossing, Tokyo' },
+    mapTitle: { zh: '东京 · 涩谷雨夜霓虹', en: 'Tokyo · Shibuya Neon in the Rain' },
+    searchTerm: { zh: 'Shibuya Crossing, Tokyo, Japan', en: 'Shibuya Crossing, Tokyo, Japan' },
+    mapPosition: { x: 85, y: 44 },
   },
   {
     id: 'santorini',
@@ -118,6 +174,7 @@ export const SHOWCASE_DESTINATIONS: ShowcaseDestination[] = [
     },
     tag: { zh: '海岛与雪山 · 午后', en: 'Island · Afternoon' },
     exif: '85mm · f/2.0 · ISO 100 · 1/1000s',
+    camera: '85mm f/2.0',
     lat: 36.4618,
     lng: 25.3753,
     ambientLight: { primary: '#f5d9a8', secondary: '#2f6f9f' },
@@ -131,7 +188,18 @@ export const SHOWCASE_DESTINATIONS: ShowcaseDestination[] = [
         en: 'Skin texture stays natural, none of that plastic AI face. The light actually lands on the face.',
       },
       context: { zh: '来自卧室自拍 · 圣托里尼', en: 'From a bedroom selfie · Santorini' },
+      channel: { zh: '来自好友分享', en: 'Shared by a friend' },
+      time: { zh: '12 分钟前', en: '12 min ago' },
+      likes: 186,
+      avatarGradient: 'linear-gradient(135deg, #f472b6 0%, #fb923c 100%)',
     },
+    heroName: { zh: '圣托里尼', en: 'Santorini, Oia' },
+    lighting: { zh: '爱琴海午后', en: 'Aegean Sun' },
+    sceneLabel: { zh: '海岛度假', en: 'Island Getaway' },
+    galleryLocation: { zh: '希腊 · 圣托里尼伊亚小镇', en: 'Greece · Oia, Santorini' },
+    mapTitle: { zh: '圣托里尼 · 伊亚白墙午后', en: 'Santorini · Oia White-Wall Afternoon' },
+    searchTerm: { zh: 'Oia, Santorini, Greece', en: 'Oia, Santorini, Greece' },
+    mapPosition: { x: 56, y: 75 },
   },
   {
     id: 'swiss',
@@ -144,6 +212,7 @@ export const SHOWCASE_DESTINATIONS: ShowcaseDestination[] = [
     },
     tag: { zh: '海岛与雪山 · 晴日', en: 'Alps · Clear Day' },
     exif: '70mm · f/2.8 · ISO 125 · 1/800s',
+    camera: '70mm f/2.8',
     lat: 46.6243,
     lng: 8.0414,
     ambientLight: { primary: '#dbeafe', secondary: '#3b5f8a' },
@@ -157,7 +226,18 @@ export const SHOWCASE_DESTINATIONS: ShowcaseDestination[] = [
         en: 'One selfie, four places, four kinds of light. Hard alpine sunlight was the toughest test and it held up.',
       },
       context: { zh: '来自卧室自拍 · 瑞士', en: 'From a bedroom selfie · Switzerland' },
+      channel: { zh: '来自好友分享', en: 'Shared by a friend' },
+      time: { zh: '26 分钟前', en: '26 min ago' },
+      likes: 172,
+      avatarGradient: 'linear-gradient(135deg, #4ade80 0%, #38bdf8 100%)',
     },
+    heroName: { zh: '瑞士·雪山', en: 'Swiss Alps' },
+    lighting: { zh: '冬日初雪', en: 'Alpenglow' },
+    sceneLabel: { zh: '雪山木屋', en: 'Alpine Cabin' },
+    galleryLocation: { zh: '瑞士 · 格林德瓦艾格峰', en: 'Switzerland · Grindelwald, Eiger' },
+    mapTitle: { zh: '瑞士 · 格林德瓦雪山草坡', en: 'Swiss Alps · Grindelwald Slopes' },
+    searchTerm: { zh: 'Grindelwald, Switzerland', en: 'Grindelwald, Switzerland' },
+    mapPosition: { x: 49, y: 44 },
   },
   {
     id: 'venice',
@@ -170,6 +250,7 @@ export const SHOWCASE_DESTINATIONS: ShowcaseDestination[] = [
     },
     tag: { zh: '城市漫步 · 日落', en: 'City Walk · Sunset' },
     exif: '40mm · f/2.0 · ISO 320 · 1/320s',
+    camera: '40mm f/2.0',
     lat: 45.4408,
     lng: 12.3155,
     ambientLight: { primary: '#ffb26b', secondary: '#6b2d4f' },
@@ -183,7 +264,18 @@ export const SHOWCASE_DESTINATIONS: ShowcaseDestination[] = [
         en: 'A quick shot on my living room sofa turned into a Grand Canal sunset. Zoom in and the fabric folds still match.',
       },
       context: { zh: '来自客厅自拍 · 威尼斯', en: 'From a living room selfie · Venice' },
+      channel: { zh: '来自好友分享', en: 'Shared by a friend' },
+      time: { zh: '1 小时前', en: '1h ago' },
+      likes: 163,
+      avatarGradient: 'linear-gradient(135deg, #a78bfa 0%, #f472b6 100%)',
     },
+    heroName: { zh: '威尼斯·大运河', en: 'Venice, Grand Canal' },
+    lighting: { zh: '运河日落', en: 'Canal Dusk' },
+    sceneLabel: { zh: '男士旅拍', en: "Men's Travel Portrait" },
+    galleryLocation: { zh: '意大利 · 威尼斯大运河', en: 'Italy · Grand Canal, Venice' },
+    mapTitle: { zh: '威尼斯 · 大运河黄昏', en: 'Venice · Grand Canal at Dusk' },
+    searchTerm: { zh: 'Rialto Bridge, Venice, Italy', en: 'Rialto Bridge, Venice, Italy' },
+    mapPosition: { x: 44, y: 60 },
   },
   {
     id: 'kyoto',
@@ -196,6 +288,7 @@ export const SHOWCASE_DESTINATIONS: ShowcaseDestination[] = [
     },
     tag: { zh: '情侣与极光 · 黄昏', en: 'Couple · Dusk' },
     exif: '85mm · f/1.8 · ISO 400 · 1/160s',
+    camera: '85mm f/1.8',
     lat: 35.0037,
     lng: 135.7783,
     ambientLight: { primary: '#f7c59f', secondary: '#5a2a3a' },
@@ -208,7 +301,18 @@ export const SHOWCASE_DESTINATIONS: ShowcaseDestination[] = [
         en: 'We dropped in a couple photo. The moment the lanterns come on feels like a honeymoon rehearsal.',
       },
       context: { zh: '情侣合影 · 京都', en: 'Couple photo · Kyoto' },
+      channel: { zh: '来自好友分享', en: 'Shared by a friend' },
+      time: { zh: '2 小时前', en: '2h ago' },
+      likes: 205,
+      avatarGradient: 'linear-gradient(135deg, #fb7185 0%, #f5a524 100%)',
     },
+    heroName: { zh: '京都·祇园', en: 'Kyoto, Gion' },
+    lighting: { zh: '灯笼暮色', en: 'Lantern Dusk' },
+    sceneLabel: { zh: '情侣合照', en: 'Couple Photo' },
+    galleryLocation: { zh: '日本 · 京都祇园花见小路', en: 'Japan · Gion Hanamikoji, Kyoto' },
+    mapTitle: { zh: '京都 · 祇园灯笼石板巷', en: 'Kyoto · Gion Lantern Lane' },
+    searchTerm: { zh: 'Gion Hanamikoji, Kyoto, Japan', en: 'Gion Hanamikoji, Kyoto, Japan' },
+    mapPosition: { x: 73, y: 62 },
   },
   {
     id: 'iceland',
@@ -221,6 +325,7 @@ export const SHOWCASE_DESTINATIONS: ShowcaseDestination[] = [
     },
     tag: { zh: '情侣与极光 · 夜色', en: 'Aurora · Night' },
     exif: '20mm · f/2.2 · ISO 3200 · 8s',
+    camera: '20mm f/2.2',
     lat: 63.4186,
     lng: -19.006,
     ambientLight: { primary: '#5eead4', secondary: '#14324a' },
@@ -233,7 +338,18 @@ export const SHOWCASE_DESTINATIONS: ShowcaseDestination[] = [
         en: 'The aurora is not a sticker. It lights up shoulders and hair tips. Night-sky light actually falls downward.',
       },
       context: { zh: '实景样片 · 冰岛', en: 'Showcase photo · Iceland' },
+      channel: { zh: '来自好友分享', en: 'Shared by a friend' },
+      time: { zh: '昨天', en: 'Yesterday' },
+      likes: 191,
+      avatarGradient: 'linear-gradient(135deg, #2dd4bf 0%, #84cc16 100%)',
     },
+    heroName: { zh: '冰岛·维克', en: 'Iceland, Vík' },
+    lighting: { zh: '极光夜景', en: 'Aurora Night' },
+    sceneLabel: { zh: '极光实景', en: 'Aurora Scene' },
+    galleryLocation: { zh: '冰岛 · 维克黑沙滩', en: 'Iceland · Vík Black Sand Beach' },
+    mapTitle: { zh: '冰岛 · 维克极光海岸', en: 'Iceland · Vík Aurora Coast' },
+    searchTerm: { zh: 'Vík, Iceland', en: 'Vík, Iceland' },
+    mapPosition: { x: 24, y: 25 },
   },
 ]
 
@@ -245,6 +361,17 @@ export const COMPARE_MATRIX_IDS: ShowcaseId[] = ['paris', 'tokyo', 'santorini', 
 
 /** 第 2 屏拖拽滑杆默认展示的成片 */
 export const COMPARE_DEFAULT_ID: ShowcaseId = 'venice'
+
+/** 第 3 屏画廊的显式排列顺序（4 列 Bento：4 + 2 + 1 + 1） */
+export const GALLERY_SHOWCASE_IDS: ShowcaseId[] = [
+  'paris',
+  'tokyo',
+  'venice',
+  'santorini',
+  'kyoto',
+  'iceland',
+  'swiss',
+]
 
 export type ShowcaseGalleryFilter = 'all' | ShowcaseCategory
 
@@ -265,11 +392,15 @@ export function getShowcaseDestination(
   return found ?? null
 }
 
+/** 按画廊 Bento 顺序返回筛选结果；筛选集合语义与之前完全一致 */
 export function filterShowcaseDestinations(
   filter: ShowcaseGalleryFilter
 ): ShowcaseDestination[] {
-  if (filter === 'all') return SHOWCASE_DESTINATIONS
-  return SHOWCASE_DESTINATIONS.filter((item) => item.categories.includes(filter))
+  const ordered = GALLERY_SHOWCASE_IDS.map((id) => getShowcaseDestination(id)).filter(
+    (item): item is ShowcaseDestination => item !== null
+  )
+  if (filter === 'all') return ordered
+  return ordered.filter((item) => item.categories.includes(filter))
 }
 
 /**
@@ -319,6 +450,7 @@ function assertValidCoordinate(lat: number, lng: number): void {
 /**
  * 等距圆柱投影：把经纬度换算为 0–100 的百分比位置。
  * x 按经度、y 按纬度（北为 0），与 `viewBox="0 0 360 180"` 的 2:1 地图一致。
+ * 首页地图的视觉位置已改由 `mapPosition` 固定，本函数保留为公共数据工具。
  */
 export function projectGeoToPercent(lat: number, lng: number): { x: number; y: number } {
   assertValidCoordinate(lat, lng)

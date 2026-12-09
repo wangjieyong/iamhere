@@ -1,128 +1,91 @@
 'use client'
 
 import Link from 'next/link'
-import { Camera, Quote } from 'lucide-react'
 import { useTranslation } from '@/hooks/use-translation'
 import { buildCreateHref, type ShowcaseDestination } from '@/lib/showcase-data'
-import { formatMessage, localizedText } from './landing-utils'
 import styles from './landing.module.css'
 
-const TESTIMONIAL_KEYS = ['1', '2', '3'] as const
+/** 口碑卡视觉：静态渐变首字头像，文案全部来自 i18n */
+const TESTIMONIALS = [
+  { key: '1', gradient: 'linear-gradient(135deg, #f5a524 0%, #ff7e47 100%)' },
+  { key: '2', gradient: 'linear-gradient(135deg, #38bdf8 0%, #6366f1 100%)' },
+  { key: '3', gradient: 'linear-gradient(135deg, #f472b6 0%, #fb923c 100%)' },
+] as const
 
-const FOOTER_LINKS = {
-  explore: [
-    { href: '/#compare', key: 'landing.nav.compare' },
-    { href: '/#gallery', key: 'landing.nav.gallery' },
-    { href: '/#map', key: 'landing.nav.map' },
-  ],
-  legal: [
-    { href: '/privacy', key: 'auth.privacyPolicy' },
-    { href: '/terms', key: 'auth.termsOfService' },
-    { href: '/contact', key: 'landing.footer.contact' },
-  ],
-} as const
+const FOOTER_LINKS = [
+  { href: '/#compare', key: 'landing.nav.compare' },
+  { href: '/#gallery', key: 'landing.nav.gallery' },
+  { href: '/#map', key: 'landing.nav.map' },
+  { href: '/privacy', key: 'landing.footer.privacy' },
+  { href: '/terms', key: 'landing.footer.terms' },
+  { href: '/contact', key: 'landing.footer.contact' },
+] as const
 
 export function TestimonialsAndFooter({ selected }: { selected: ShowcaseDestination }) {
-  const { t, locale } = useTranslation()
-  const name = localizedText(selected.name, locale)
+  const { t } = useTranslation()
 
   return (
     <>
-      {/* 用户反馈 */}
-      <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8 lg:py-24">
-        <div className="max-w-2xl">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#f5a524]">
-            {t('landing.testimonials.kicker')}
-          </p>
-          <h2 className="mt-3 text-3xl font-bold tracking-tight text-[#f4f1ea] sm:text-4xl">
-            {t('landing.testimonials.title')}
-          </h2>
-        </div>
-        <div className="mt-10 grid gap-4 md:grid-cols-3">
-          {TESTIMONIAL_KEYS.map((key) => (
-            <figure key={key} className={`${styles.card} flex flex-col rounded-2xl p-6`}>
-              <Quote className="h-5 w-5 text-[#f5a524]" aria-hidden="true" />
-              <blockquote className="mt-4 flex-1 text-sm leading-6 text-[#d4d8e0]">
+      {/* 用户反馈：无 Section 标题，五星 + 彩色头像 */}
+      <section className={`${styles.section} ${styles.container}`}>
+        <div className={styles.testimonialGrid} data-testid="testimonials">
+          {TESTIMONIALS.map(({ key, gradient }) => (
+            <figure key={key} className={styles.testimonialCard}>
+              <p className={styles.stars} aria-hidden="true">
+                ★★★★★
+              </p>
+              <span className="sr-only">{t('landing.testimonials.ratingAria')}</span>
+              <blockquote className={styles.testimonialQuote}>
                 {t(`landing.testimonials.${key}.quote`)}
               </blockquote>
-              <figcaption className="mt-5 border-t border-white/10 pt-4">
-                <span className="block text-sm font-semibold text-[#f4f1ea]">
-                  {t(`landing.testimonials.${key}.name`)}
+              <figcaption className={styles.testimonialAuthor}>
+                <span
+                  className={styles.testimonialAvatar}
+                  style={{ background: gradient }}
+                  aria-hidden="true"
+                >
+                  {t(`landing.testimonials.${key}.name`).slice(0, 1).toUpperCase()}
                 </span>
-                <span className="block text-xs text-[#a0a6b3]">{t(`landing.testimonials.${key}.role`)}</span>
+                <span className="min-w-0">
+                  <span className={`${styles.testimonialName} block`}>{t(`landing.testimonials.${key}.name`)}</span>
+                  <span className={`${styles.testimonialRole} block`}>{t(`landing.testimonials.${key}.role`)}</span>
+                </span>
               </figcaption>
             </figure>
           ))}
         </div>
       </section>
 
-      {/* 收口 CTA */}
-      <section className="mx-auto max-w-7xl px-4 pb-20 sm:px-6 lg:px-8">
-        <div className={`${styles.ctaBanner} px-6 py-12 text-center sm:px-12 sm:py-16`}>
-          <h2 className="mx-auto max-w-2xl text-3xl font-bold tracking-tight text-[#f4f1ea] sm:text-4xl">
-            {t('landing.cta.title')}
-          </h2>
-          <p className="mx-auto mt-4 max-w-xl text-base text-[#a0a6b3]">{t('landing.cta.description')}</p>
-          <Link
-            href={buildCreateHref(selected.id)}
-            className={`${styles.primaryButton} mt-8 inline-flex h-12 items-center justify-center rounded-full px-7 text-base font-semibold`}
-            data-testid="footer-cta"
-          >
-            {formatMessage(t('landing.cta.button'), { destination: name })}
-          </Link>
+      {/* 收口 CTA：顶部居中柔和暖光晕 */}
+      <section className={`${styles.container} pb-16`}>
+        <div className={styles.ctaBanner}>
+          <h2 className={styles.ctaTitle}>{t('landing.cta.title')}</h2>
+          <p className={styles.ctaDescription}>{t('landing.cta.description')}</p>
+          <div className={styles.ctaButton}>
+            <Link
+              href={buildCreateHref(selected.id)}
+              className={`${styles.primaryButton} ${styles.ctaRounded} inline-flex h-12 items-center justify-center px-7 text-base`}
+              data-testid="footer-cta"
+            >
+              {t('landing.cta.button')}
+            </Link>
+          </div>
         </div>
       </section>
 
-      {/* 统一页脚 */}
-      <footer className="border-t border-white/10 bg-[#0b0d14]">
-        <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-3 lg:px-8">
-          <div>
-            <Link href="/" className="flex items-center gap-2" aria-label="SnapThere">
-              <span
-                className="flex h-7 w-7 items-center justify-center rounded-md"
-                style={{ background: 'linear-gradient(135deg, #f5a524, #ff7e47)', color: '#1a1206' }}
-              >
-                <Camera className="h-3.5 w-3.5" strokeWidth={2.4} />
-              </span>
-              <span className="text-base font-bold tracking-tight text-[#f4f1ea]">SnapThere</span>
-            </Link>
-            <p className="mt-3 max-w-xs text-sm leading-6 text-[#a0a6b3]">{t('landing.hero.title')}</p>
-          </div>
-
-          <nav aria-label={t('landing.footer.explore')}>
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#a0a6b3]">
-              {t('landing.footer.explore')}
-            </p>
-            <ul className="mt-3 space-y-2 text-sm">
-              {FOOTER_LINKS.explore.map((link) => (
-                <li key={link.href}>
-                  <Link href={link.href} className={styles.footerLink}>
-                    {t(link.key)}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </nav>
-
-          <nav aria-label={t('landing.footer.legal')}>
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#a0a6b3]">
-              {t('landing.footer.legal')}
-            </p>
-            <ul className="mt-3 space-y-2 text-sm">
-              {FOOTER_LINKS.legal.map((link) => (
-                <li key={link.href}>
-                  <Link href={link.href} className={styles.footerLink}>
-                    {t(link.key)}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        </div>
-        <div className="border-t border-white/5">
-          <p className={`${styles.mono} mx-auto max-w-7xl px-4 py-5 text-center text-xs text-[#a0a6b3] sm:px-6 lg:px-8`}>
-            SnapThere · snapthere.app · {t('landing.footer.rights')}
+      {/* 极简单行通栏页脚 */}
+      <footer className={styles.footer}>
+        <div className={`${styles.container} ${styles.footerInner}`}>
+          <p className={styles.footerBrand}>
+            <strong>SnapThere</strong> · snapthere.app · {t('landing.footer.rights')}
           </p>
+          <nav aria-label={t('landing.footer.nav')} className={styles.footerLinks}>
+            {FOOTER_LINKS.map((link) => (
+              <Link key={link.href} href={link.href} className={styles.footerLink}>
+                {t(link.key)}
+              </Link>
+            ))}
+          </nav>
         </div>
       </footer>
     </>

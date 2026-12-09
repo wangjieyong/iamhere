@@ -14,6 +14,7 @@ interface LandingHeaderProps {
   selectedDestId: ShowcaseId
 }
 
+/** 桌面居中只保留 4 个锚点；/gallery 仅出现在已登录头像菜单与移动端抽屉 */
 const ANCHORS = [
   { id: 'compare', key: 'landing.nav.compare' },
   { id: 'gallery', key: 'landing.nav.gallery' },
@@ -36,83 +37,78 @@ export function LandingHeader({ selectedDestId }: LandingHeaderProps) {
     scrollToLandingSection(sectionId)
   }
 
-  const renderNavLinks = (itemClass: string) => (
-    <>
-      {ANCHORS.map((anchor) => (
-        <a
-          key={anchor.id}
-          href={`#${anchor.id}`}
-          className={itemClass}
-          onClick={(event) => handleAnchorClick(event, anchor.id)}
-        >
-          {t(anchor.key)}
-        </a>
-      ))}
-      <Link href="/gallery" className={itemClass} onClick={() => setMenuOpen(false)}>
-        {t('ui.myGallery')}
-      </Link>
-    </>
-  )
-
   return (
-    <header className="sticky top-0 z-40 border-b border-white/5 bg-[#08090d]/80 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:px-8">
+    <header className={styles.header}>
+      <div className={`${styles.container} ${styles.headerInner}`}>
         {/* 品牌 */}
-        <Link href="/" className="flex shrink-0 items-center gap-1.5 whitespace-nowrap sm:gap-2" aria-label="SnapThere">
-          <span
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg sm:h-8 sm:w-8"
-            style={{
-              background: 'linear-gradient(135deg, #f5a524, #ff7e47)',
-              color: '#1a1206',
-            }}
-          >
+        <Link href="/" className={styles.brand} aria-label="SnapThere">
+          <span className={styles.brandIcon} aria-hidden="true">
             <Camera className="h-4 w-4" strokeWidth={2.4} />
           </span>
-          <span className="text-base font-bold tracking-tight text-[#f4f1ea] sm:text-lg">SnapThere</span>
+          <span className={styles.brandTitle}>SnapThere</span>
         </Link>
 
         {/* 桌面锚点导航 */}
-        <nav
-          aria-label={t('landing.nav.primary')}
-          className="hidden items-center gap-7 text-sm font-medium text-[#a0a6b3] lg:flex"
-        >
-          {renderNavLinks('transition-colors hover:text-[#f4f1ea]')}
+        <nav aria-label={t('landing.nav.primary')} className={styles.primaryNav}>
+          {ANCHORS.map((anchor) => (
+            <a
+              key={anchor.id}
+              href={`#${anchor.id}`}
+              className={styles.navLink}
+              onClick={(event) => handleAnchorClick(event, anchor.id)}
+            >
+              {t(anchor.key)}
+            </a>
+          ))}
         </nav>
 
         {/* 动作区 */}
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+        <div className={styles.headerActions}>
           <LanguageSwitcher theme="dark" reloadOnSwitch={false} />
           <UserAvatar theme="dark" />
           <Link
             href={createHref}
-            className={`${styles.primaryButton} hidden h-9 shrink-0 items-center rounded-full px-4 text-sm font-semibold md:inline-flex`}
+            className={`${styles.primaryButton} hidden h-10 shrink-0 items-center px-4 text-sm md:inline-flex`}
           >
             {t('landing.nav.tryFree')}
           </Link>
           <button
             type="button"
-            className={`${styles.ghostButton} flex h-9 w-9 shrink-0 items-center justify-center rounded-full lg:hidden`}
+            className={styles.menuButton}
             aria-label={menuOpen ? t('landing.nav.closeMenu') : t('landing.nav.menu')}
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((open) => !open)}
           >
-            {menuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            {menuOpen ? <X className="h-4 w-4" aria-hidden="true" /> : <Menu className="h-4 w-4" aria-hidden="true" />}
           </button>
         </div>
       </div>
 
-      {/* 移动端菜单 */}
+      {/* 移动端菜单：4 个锚点 + /gallery + 带参 CTA */}
       {menuOpen && (
-        <nav
-          aria-label={t('landing.nav.mobile')}
-          className="border-t border-white/5 bg-[#08090d]/95 px-4 py-4 backdrop-blur-md lg:hidden"
-        >
-          <div className="flex flex-col gap-1 text-sm font-medium text-[#a0a6b3]">
-            {renderNavLinks('rounded-md px-3 py-2 transition-colors hover:text-[#f4f1ea]')}
+        <nav aria-label={t('landing.nav.mobile')} className={styles.mobileNav}>
+          <div className="flex flex-col gap-1">
+            {ANCHORS.map((anchor) => (
+              <a
+                key={anchor.id}
+                href={`#${anchor.id}`}
+                className={styles.mobileNavLink}
+                onClick={(event) => handleAnchorClick(event, anchor.id)}
+              >
+                {t(anchor.key)}
+              </a>
+            ))}
+            <Link
+              href="/gallery"
+              className={styles.mobileNavLink}
+              onClick={() => setMenuOpen(false)}
+            >
+              {t('ui.myGallery')}
+            </Link>
           </div>
           <Link
             href={createHref}
-            className={`${styles.primaryButton} mt-3 flex h-10 items-center justify-center rounded-full text-sm font-semibold`}
+            className={`${styles.primaryButton} mt-3 flex h-11 items-center justify-center px-4 text-sm`}
             onClick={() => setMenuOpen(false)}
           >
             {t('landing.nav.tryFree')}

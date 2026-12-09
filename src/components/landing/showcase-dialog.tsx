@@ -30,15 +30,15 @@ export function ShowcaseDialog({ destination, onOpenChange }: ShowcaseDialogProp
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm" />
         <Dialog.Content
-          className={`${styles.dialogContent} fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-4xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#11131b] text-[#f4f1ea] shadow-2xl focus:outline-none`}
+          className={`${styles.dialogContent} fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-[680px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#11131b] text-[#f7f6f2] shadow-2xl focus:outline-none`}
           data-testid="showcase-dialog"
         >
-          <div className="flex shrink-0 items-start justify-between gap-4 border-b border-white/10 p-4 sm:p-6">
+          <div className="flex shrink-0 items-start justify-between gap-4 border-b border-white/10 p-4 sm:p-5">
             <div className="min-w-0">
-              <Dialog.Title className="text-base font-semibold sm:text-xl">
-                {formatMessage(t('landing.dialog.title'), { destination: name })}
+              <Dialog.Title className="text-base font-semibold sm:text-lg">
+                {t('landing.dialog.title')}
               </Dialog.Title>
-              <Dialog.Description className="mt-1 text-xs text-[#a0a6b3] sm:text-sm">
+              <Dialog.Description className="mt-1 text-xs text-[#9aa3b5] sm:text-sm">
                 {t('landing.dialog.description')}
               </Dialog.Description>
             </div>
@@ -52,36 +52,36 @@ export function ShowcaseDialog({ destination, onOpenChange }: ShowcaseDialogProp
 
           {destination.beforeImage && (
             <div
-              className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6"
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5"
               data-testid="showcase-dialog-body"
             >
               <div className="grid gap-3 sm:grid-cols-2">
                 <figure>
-                  <div className="relative aspect-[4/3] max-h-[38vh] w-full overflow-hidden rounded-xl border border-white/10 sm:aspect-[4/5] sm:max-h-none">
+                  <div className="relative aspect-[3/4] w-full overflow-hidden rounded-xl border border-white/10">
                     <Image
                       src={destination.beforeImage}
                       alt={formatMessage(t('landing.dialog.originalAlt'), { destination: name })}
                       fill
-                      sizes="(max-width: 640px) 100vw, 50vw"
+                      sizes="(max-width: 640px) 100vw, 320px"
                       className="object-cover"
                     />
                   </div>
-                  <figcaption className="mt-2 text-xs font-medium tracking-wide text-[#a0a6b3]">
+                  <figcaption className={`${styles.dialogCaption} ${styles.mono} mt-2`}>
                     {t('landing.dialog.originalLabel')}
                   </figcaption>
                 </figure>
                 <figure>
-                  <div className="relative aspect-[4/3] max-h-[38vh] w-full overflow-hidden rounded-xl border border-white/10 sm:aspect-[4/5] sm:max-h-none">
+                  <div className="relative aspect-[3/4] w-full overflow-hidden rounded-xl border border-white/10">
                     <Image
                       src={destination.image}
                       alt={formatMessage(t('landing.hero.stageAlt'), { destination: name })}
                       fill
-                      sizes="(max-width: 640px) 100vw, 50vw"
+                      sizes="(max-width: 640px) 100vw, 320px"
                       className="object-cover"
                     />
                   </div>
-                  <figcaption className="mt-2 text-xs font-medium tracking-wide text-[#f5a524]">
-                    {t('landing.dialog.resultLabel')}
+                  <figcaption className={`${styles.dialogCaption} ${styles.dialogCaptionResult} ${styles.mono} mt-2`}>
+                    {formatMessage(t('landing.dialog.resultLabel'), { destination: name })}
                   </figcaption>
                 </figure>
               </div>

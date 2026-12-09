@@ -22,6 +22,31 @@ const PLACEHOLDER_CLASS: Record<SharedTheme, string> = {
   dark: 'shrink-0 whitespace-nowrap text-xs sm:text-sm font-medium text-gray-400 flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 sm:px-3 sm:py-1.5',
 };
 
+/** 暗色主题使用 currentColor 细线矢量地球；浅色主题保持既有 /globe.svg 不变 */
+function GlobeIcon({ theme }: { theme: SharedTheme }) {
+  if (theme === 'dark') {
+    return (
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+        className="shrink-0"
+      >
+        <circle cx="12" cy="12" r="9" />
+        <path d="M3 12h18" />
+        <path d="M12 3a14.5 14.5 0 0 1 0 18a14.5 14.5 0 0 1 0-18z" />
+      </svg>
+    );
+  }
+  return <Image src="/globe.svg" alt="" width={16} height={16} />;
+}
+
 export function LanguageSwitcher({ theme = 'light', reloadOnSwitch = true }: LanguageSwitcherProps) {
   const { locale, setLocale, isHydrated, isInitialized, t } = useTranslation();
 
@@ -38,7 +63,7 @@ export function LanguageSwitcher({ theme = 'light', reloadOnSwitch = true }: Lan
   if (!isHydrated || !isInitialized) {
     return (
       <span className={PLACEHOLDER_CLASS[theme]} aria-hidden="true">
-        <Image src="/globe.svg" alt="Language" width={16} height={16} />
+        <GlobeIcon theme={theme} />
         EN
       </span>
     );
@@ -52,7 +77,7 @@ export function LanguageSwitcher({ theme = 'light', reloadOnSwitch = true }: Lan
       title={`Switch to ${locale === 'zh' ? 'English' : '中文'}`}
       aria-label={`${t('language.chinese')} / ${t('language.english')}`}
     >
-      <Image src="/globe.svg" alt="" width={16} height={16} />
+      <GlobeIcon theme={theme} />
       {locale === 'zh' ? 'EN' : '中文'}
     </button>
   );
