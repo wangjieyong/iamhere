@@ -24,6 +24,7 @@ describe('HealthChecker.checkExternalServices google_ai', () => {
     process.env.GOOGLE_AI_API_KEY = 'test-api-key'
     delete process.env.GEMINI_IMAGE_MODEL
     mockModelsFetch([
+      { name: 'models/gemini-nano-banana-3' },
       { name: 'models/gemini-nano-banana-2.1' },
       { name: 'models/gemini-3.1-flash-image' },
     ])
@@ -62,6 +63,16 @@ describe('HealthChecker.checkExternalServices google_ai', () => {
     expect(results.google_ai.status).toBe('unhealthy')
     expect(results.google_ai.details).toBe('API key not configured')
     expect(global.fetch).not.toHaveBeenCalled()
+  })
+
+  it('reports unhealthy when the default Nano Banana 3 model is missing from the API', async () => {
+    // 旧默认模型可用并不代表新默认模型对当前 Key 可用
+    mockModelsFetch([{ name: 'models/gemini-nano-banana-2.1' }])
+
+    const results = await healthChecker.checkExternalServices()
+
+    expect(results.google_ai.status).toBe('unhealthy')
+    expect(results.google_ai.details).toContain('gemini-nano-banana-3')
   })
 
   it('reports unhealthy when the configured model is missing from the API', async () => {

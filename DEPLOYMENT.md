@@ -21,8 +21,10 @@
 - `GOOGLE_AI_API_KEY` - Google AI API密钥
 - `NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN` - Mapbox访问令牌
 
-> 运行环境要求 Node.js >= 20（`@google/genai` 的运行时要求）。
-> 生图模型可通过 `GEMINI_IMAGE_MODEL` 配置（默认 `gemini-2.5-flash-image`）；模型退役或账号不可用时，只修改该环境变量并重新部署，不要改代码，也不得回退到已退役的 `*-preview` 模型。
+> 运行环境要求 Node.js >= 22（`@google/genai@^3.8.0` 的运行时要求，与 `package.json` 的 `engines.node` 一致）。
+> 部署前请在 Vercel Project Settings → General → Node.js Version 确认已选择 `22.x`。
+> 生图模型可通过 `GEMINI_IMAGE_MODEL` 配置（默认 `gemini-nano-banana-3`，推荐一键回滚备选 `gemini-nano-banana-2.1`）；模型退役或账号不可用时，只修改该环境变量并重新部署，不要改代码，也不得回退到已退役的 `*-preview` 模型。
+> 可选变量：`GEMINI_IMAGE_THINKING_LEVEL`（仅 `MINIMAL` / `MEDIUM` / `HIGH`，默认 `MEDIUM`，不支持 `LOW`）与 `GEMINI_IMAGE_SIZE`（当前仅支持 `1K`）。若曾显式配置这两个变量，回滚模型前请一并清除，避免上游参数不兼容。
 
 ### 可选变量（邮箱魔法链接登录）
 - `RESEND_API_KEY` - Resend邮件服务API密钥

@@ -15,7 +15,7 @@ SnapHere 是一个创新的Web应用，让用户通过AI技术生成与特定地
 
 ### 环境要求
 
-- Node.js 20+
+- Node.js 22+（`@google/genai@^3.8.0` 要求 `>= 22.0.0`；Vercel 请在 Project Settings → General → Node.js Version 选择 `22.x`）
 - npm 或 yarn
 - PostgreSQL 数据库（生产环境）
 
@@ -73,7 +73,9 @@ npm run dev
 | `GOOGLE_CLIENT_ID` | Google OAuth客户端ID | [Google Cloud Console](https://console.cloud.google.com/) |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth客户端密钥 | Google Cloud Console |
 | `GOOGLE_AI_API_KEY` | Google AI API密钥 | [Google AI Studio](https://aistudio.google.com/) |
-| `GEMINI_IMAGE_MODEL` | 生图模型（可选，默认 `gemini-2.5-flash-image`） | 模型退役时只改此变量并重新部署，无需改代码 |
+| `GEMINI_IMAGE_MODEL` | 生图模型（可选，默认 `gemini-nano-banana-3`；推荐回滚备选 `gemini-nano-banana-2.1`） | 模型退役时只改此变量并重新部署，无需改代码；严禁回退 `*-preview` |
+| `GEMINI_IMAGE_THINKING_LEVEL` | 思考等级（可选，`MINIMAL` / `MEDIUM` / `HIGH`，Nano Banana 3 默认 `MEDIUM`，不支持 `LOW`） | 未设置即使用安全默认；回滚到其他模型前请清除 |
+| `GEMINI_IMAGE_SIZE` | 输出分辨率（可选，当前仅支持 `1K`） | 高清档位需先接入对象存储，误配其他值会以配置错误快速失败 |
 | `NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN` | Mapbox访问令牌 | [Mapbox](https://www.mapbox.com/) |
 
 ### 可选配置（云存储）

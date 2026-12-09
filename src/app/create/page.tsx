@@ -55,6 +55,7 @@ const AI_SERVICE_REASON_MESSAGE_KEYS: Record<string, string> = {
   model_not_found: "error.aiConfigError",
   safety_blocked: "error.aiSafetyBlocked",
   no_image: "error.aiRetryWithNewPhoto",
+  overloaded: "error.aiOverloaded",
 }
 
 async function readAiServiceErrorMessage(
@@ -266,7 +267,11 @@ function CreatePageContent() {
       const blob = await response.blob()
       blobUrl = window.URL.createObjectURL(blob)
       anchor.href = blobUrl
-      anchor.download = buildDownloadFilename(generatedImage.location)
+      anchor.download = buildDownloadFilename(
+        generatedImage.location,
+        undefined,
+        blob.type
+      )
       anchor.style.display = "none"
       document.body.appendChild(anchor)
       anchor.click()

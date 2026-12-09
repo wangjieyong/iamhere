@@ -250,6 +250,7 @@ export const translations: Translations = {
     'error.aiConfigError': 'AI 服务配置异常，请联系管理员',
     'error.aiSafetyBlocked': '该图片无法生成结果，请更换照片后重试',
     'error.aiRetryWithNewPhoto': '本次未能生成图片，请调整照片或稍后重试',
+    'error.aiOverloaded': 'AI 服务当前繁忙，请稍后重试',
     
     // Authentication
     'auth.welcomeBack': '欢迎回来',
@@ -678,6 +679,7 @@ export const translations: Translations = {
     'error.aiConfigError': 'AI service is misconfigured, please contact the administrator',
     'error.aiSafetyBlocked': 'This photo cannot be processed, please try a different one',
     'error.aiRetryWithNewPhoto': 'Could not generate an image this time, please adjust the photo or try again later',
+    'error.aiOverloaded': 'AI service is currently busy, please try again shortly',
     
     // Authentication
     'auth.welcomeBack': 'Welcome Back',

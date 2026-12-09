@@ -3,6 +3,8 @@
  *
  * Only the external SDK is mocked; the real generateImage implementation is
  * imported so the single-call / modality / mime contracts are exercised.
+ * src/lib/gemini.ts only pulls type-only symbols (ThinkingLevel etc.) from the
+ * SDK, so the runtime mock below needs no extra members.
  */
 jest.mock('@google/genai', () => {
   const generateContent = jest.fn()
@@ -13,7 +15,12 @@ jest.mock('@google/genai', () => {
   }
 })
 
-import { generateImage, getImageModelName, classifyGenerationError } from '@/lib/gemini'
+import {
+  generateImage,
+  getModelInfo,
+  getImageModelName,
+  classifyGenerationError,
+} from '@/lib/gemini'
 import { GoogleGenAI } from '@google/genai'
 
 const { __mockGenerateContent } = jest.requireMock('@google/genai') as {
@@ -23,20 +30,34 @@ const mockGoogleGenAI = GoogleGenAI as unknown as jest.Mock
 
 const ORIGINAL_API_KEY = process.env.GOOGLE_AI_API_KEY
 const ORIGINAL_MODEL = process.env.GEMINI_IMAGE_MODEL
+const ORIGINAL_THINKING_LEVEL = process.env.GEMINI_IMAGE_THINKING_LEVEL
+const ORIGINAL_IMAGE_SIZE = process.env.GEMINI_IMAGE_SIZE
 
-function imageResponse(mimeType?: string) {
+const FINAL_IMAGE_DATA = 'aW1hZ2UtYnl0ZXM='
+
+type ImagePart = { thought?: boolean; inlineData: { data: string; mimeType?: string } }
+
+function imageResponse(...parts: Array<ImagePart | { text: string }>) {
   return {
     candidates: [
       {
         content: {
-          parts: [
-            { text: 'Here is your image' },
-            { inlineData: { data: 'aW1hZ2UtYnl0ZXM=', mimeType } },
-          ],
+          parts:
+            parts.length > 0
+              ? parts
+              : [
+                  { text: 'Here is your image' },
+                  { inlineData: { data: FINAL_IMAGE_DATA, mimeType: 'image/jpeg' } },
+                ],
         },
       },
     ],
   }
+}
+
+function lastRequestConfig() {
+  return __mockGenerateContent.mock.calls[__mockGenerateContent.mock.calls.length - 1][0]
+    .config as Record<string, unknown>
 }
 
 const baseRequest = {
@@ -50,9 +71,11 @@ describe('generateImage', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     __mockGenerateContent.mockReset()
-    __mockGenerateContent.mockResolvedValue(imageResponse('image/jpeg'))
+    __mockGenerateContent.mockResolvedValue(imageResponse())
     process.env.GOOGLE_AI_API_KEY = 'test-api-key'
     delete process.env.GEMINI_IMAGE_MODEL
+    delete process.env.GEMINI_IMAGE_THINKING_LEVEL
+    delete process.env.GEMINI_IMAGE_SIZE
   })
 
   afterAll(() => {
@@ -67,18 +90,40 @@ describe('generateImage', () => {
     } else {
       process.env.GEMINI_IMAGE_MODEL = ORIGINAL_MODEL
     }
+
+    if (ORIGINAL_THINKING_LEVEL === undefined) {
+      delete process.env.GEMINI_IMAGE_THINKING_LEVEL
+    } else {
+      process.env.GEMINI_IMAGE_THINKING_LEVEL = ORIGINAL_THINKING_LEVEL
+    }
+
+    if (ORIGINAL_IMAGE_SIZE === undefined) {
+      delete process.env.GEMINI_IMAGE_SIZE
+    } else {
+      process.env.GEMINI_IMAGE_SIZE = ORIGINAL_IMAGE_SIZE
+    }
   })
 
   it('uses the default GA model when GEMINI_IMAGE_MODEL is not set', async () => {
-    expect(getImageModelName()).toBe('gemini-nano-banana-2.1')
+    expect(getImageModelName()).toBe('gemini-nano-banana-3')
 
     const result = await generateImage(baseRequest)
 
     expect(result.success).toBe(true)
     expect(__mockGenerateContent).toHaveBeenCalledTimes(1)
     expect(__mockGenerateContent).toHaveBeenCalledWith(
-      expect.objectContaining({ model: 'gemini-nano-banana-2.1' })
+      expect.objectContaining({ model: 'gemini-nano-banana-3' })
     )
+    expect(result.metadata?.model).toBe('gemini-nano-banana-3')
+  })
+
+  it('pins apiVersion v1beta and the 25s timeout on the GoogleGenAI client', async () => {
+    await generateImage(baseRequest)
+
+    const options = mockGoogleGenAI.mock.calls[0][0]
+    expect(options.apiVersion).toBe('v1beta')
+    expect(options.httpOptions.timeout).toBe(25_000)
+    expect(options.httpOptions.retryOptions).toEqual({ attempts: 1 })
   })
 
   it('builds a photorealistic prompt with fidelity as the top priority', async () => {
@@ -134,8 +179,197 @@ describe('generateImage', () => {
     expect(options.apiKey).toBe('test-api-key')
   })
 
+  describe('GEMINI_IMAGE_THINKING_LEVEL', () => {
+    it('defaults Nano Banana 3 to MEDIUM thinking without requesting thoughts', async () => {
+      await generateImage(baseRequest)
+
+      expect(lastRequestConfig().thinkingConfig).toEqual({
+        thinkingLevel: 'MEDIUM',
+        includeThoughts: false,
+      })
+    })
+
+    it.each([
+      ['minimal', 'MINIMAL'],
+      ['High', 'HIGH'],
+    ])('normalizes the explicit value %p to %p', async (configured, expected) => {
+      process.env.GEMINI_IMAGE_THINKING_LEVEL = configured
+
+      const result = await generateImage(baseRequest)
+
+      expect(result.success).toBe(true)
+      expect(lastRequestConfig().thinkingConfig).toEqual({
+        thinkingLevel: expected,
+        includeThoughts: false,
+      })
+    })
+
+    it('treats a blank value as unset', async () => {
+      process.env.GEMINI_IMAGE_THINKING_LEVEL = '   '
+
+      await generateImage(baseRequest)
+
+      expect(lastRequestConfig().thinkingConfig).toEqual({
+        thinkingLevel: 'MEDIUM',
+        includeThoughts: false,
+      })
+    })
+
+    it.each(['LOW', 'low', 'EXTREME', 'MEDIUM HIGH'])(
+      'fails fast with a configuration error for %p without calling the model',
+      async (configured) => {
+        process.env.GEMINI_IMAGE_THINKING_LEVEL = configured
+
+        const result = await generateImage(baseRequest)
+
+        expect(result.success).toBe(false)
+        expect(result.errorKind).toBe('configuration')
+        expect(result.error).toContain('GEMINI_IMAGE_THINKING_LEVEL')
+        expect(mockGoogleGenAI).not.toHaveBeenCalled()
+        expect(__mockGenerateContent).not.toHaveBeenCalled()
+      }
+    )
+
+    it('does not attach thinkingConfig when rolling back to Nano Banana 2.1', async () => {
+      process.env.GEMINI_IMAGE_MODEL = 'gemini-nano-banana-2.1'
+
+      const result = await generateImage(baseRequest)
+
+      expect(result.success).toBe(true)
+      expect(__mockGenerateContent).toHaveBeenCalledWith(
+        expect.objectContaining({ model: 'gemini-nano-banana-2.1' })
+      )
+      expect(lastRequestConfig()).not.toHaveProperty('thinkingConfig')
+      expect(lastRequestConfig().responseModalities).toEqual(
+        expect.arrayContaining(['IMAGE', 'TEXT'])
+      )
+    })
+  })
+
+  describe('GEMINI_IMAGE_SIZE', () => {
+    it.each(['1K', '1k'])('passes %p through as imageConfig.imageSize', async (configured) => {
+      process.env.GEMINI_IMAGE_SIZE = configured
+
+      const result = await generateImage(baseRequest)
+
+      expect(result.success).toBe(true)
+      expect(lastRequestConfig().imageConfig).toEqual({ imageSize: '1K' })
+    })
+
+    it('does not attach imageConfig when unset', async () => {
+      await generateImage(baseRequest)
+
+      expect(lastRequestConfig()).not.toHaveProperty('imageConfig')
+    })
+
+    it.each(['2K', '4K', '8K', '1024x1024', 'ultra'])(
+      'fails fast with a configuration error for %p without calling the model',
+      async (configured) => {
+        process.env.GEMINI_IMAGE_SIZE = configured
+
+        const result = await generateImage(baseRequest)
+
+        expect(result.success).toBe(false)
+        expect(result.errorKind).toBe('configuration')
+        expect(result.error).toContain('GEMINI_IMAGE_SIZE')
+        expect(mockGoogleGenAI).not.toHaveBeenCalled()
+        expect(__mockGenerateContent).not.toHaveBeenCalled()
+      }
+    )
+  })
+
+  describe('response part filtering', () => {
+    it('skips thought images and returns the final image', async () => {
+      __mockGenerateContent.mockResolvedValue(
+        imageResponse(
+          { thought: true, inlineData: { data: 'dGhvdWdodC1pbWFnZQ==', mimeType: 'image/png' } },
+          { inlineData: { data: FINAL_IMAGE_DATA, mimeType: 'image/png' } }
+        )
+      )
+
+      const result = await generateImage(baseRequest)
+
+      expect(result.success).toBe(true)
+      expect(result.imageData).toBe(FINAL_IMAGE_DATA)
+      expect(result.mimeType).toBe('image/png')
+    })
+
+    it('does not let a skipped part override an already selected final image', async () => {
+      __mockGenerateContent.mockResolvedValue(
+        imageResponse(
+          { inlineData: { data: FINAL_IMAGE_DATA, mimeType: 'image/png' } },
+          { thought: true, inlineData: { data: 'dGhvdWdodC1pbWFnZQ==', mimeType: 'image/png' } },
+          { inlineData: { data: 'c3ZnLWltYWdl', mimeType: 'image/svg+xml' } }
+        )
+      )
+
+      const result = await generateImage(baseRequest)
+
+      expect(result.success).toBe(true)
+      expect(result.imageData).toBe(FINAL_IMAGE_DATA)
+      expect(result.mimeType).toBe('image/png')
+    })
+
+    it('returns no_image when the response only contains thought images', async () => {
+      __mockGenerateContent.mockResolvedValue(
+        imageResponse({
+          thought: true,
+          inlineData: { data: 'dGhvdWdodC1pbWFnZQ==', mimeType: 'image/png' },
+        })
+      )
+
+      const result = await generateImage(baseRequest)
+
+      expect(result.success).toBe(false)
+      expect(result.errorKind).toBe('upstream')
+      expect(result.errorReason).toBe('no_image')
+      expect(result.imageData).toBeUndefined()
+    })
+
+    it.each(['image/svg+xml', 'text/plain', 'application/octet-stream'])(
+      'rejects the non-whitelisted mime type %p instead of storing it as PNG',
+      async (mimeType) => {
+        __mockGenerateContent.mockResolvedValue(
+          imageResponse({ inlineData: { data: 'c3ZnLWltYWdl', mimeType } })
+        )
+
+        const result = await generateImage(baseRequest)
+
+        expect(result.success).toBe(false)
+        expect(result.errorKind).toBe('upstream')
+        expect(result.errorReason).toBe('no_image')
+        expect(result.imageData).toBeUndefined()
+      }
+    )
+
+    it('normalizes image/jpg to image/jpeg', async () => {
+      __mockGenerateContent.mockResolvedValue(
+        imageResponse({ inlineData: { data: FINAL_IMAGE_DATA, mimeType: 'image/jpg' } })
+      )
+
+      const result = await generateImage(baseRequest)
+
+      expect(result.success).toBe(true)
+      expect(result.mimeType).toBe('image/jpeg')
+    })
+
+    it.each(['image/png', 'image/webp', 'image/gif', 'image/avif'])(
+      'accepts the whitelisted raster mime type %p',
+      async (mimeType) => {
+        __mockGenerateContent.mockResolvedValue(
+          imageResponse({ inlineData: { data: FINAL_IMAGE_DATA, mimeType } })
+        )
+
+        const result = await generateImage(baseRequest)
+
+        expect(result.success).toBe(true)
+        expect(result.mimeType).toBe(mimeType)
+      }
+    )
+  })
+
   it('passes through the mimeType returned by the model', async () => {
-    __mockGenerateContent.mockResolvedValue(imageResponse('image/jpeg'))
+    __mockGenerateContent.mockResolvedValue(imageResponse())
 
     const result = await generateImage(baseRequest)
 
@@ -143,10 +377,12 @@ describe('generateImage', () => {
     expect(result.mimeType).toBe('image/jpeg')
   })
 
-  it.each([undefined, '', 'text/plain'])(
+  it.each([undefined, '', '   '])(
     'falls back to image/png for mimeType %p',
     async (mimeType) => {
-      __mockGenerateContent.mockResolvedValue(imageResponse(mimeType))
+      __mockGenerateContent.mockResolvedValue(
+        imageResponse({ inlineData: { data: FINAL_IMAGE_DATA, mimeType } })
+      )
 
       const result = await generateImage(baseRequest)
 
@@ -164,6 +400,19 @@ describe('generateImage', () => {
 
     expect(result.success).toBe(false)
     expect(result.errorKind).toBe('upstream')
+    expect(__mockGenerateContent).toHaveBeenCalledTimes(1)
+  })
+
+  it('classifies upstream overload signals without retrying', async () => {
+    __mockGenerateContent.mockRejectedValue(
+      new Error('529 UNAVAILABLE: The service is currently overloaded')
+    )
+
+    const result = await generateImage(baseRequest)
+
+    expect(result.success).toBe(false)
+    expect(result.errorKind).toBe('upstream')
+    expect(result.errorReason).toBe('overloaded')
     expect(__mockGenerateContent).toHaveBeenCalledTimes(1)
   })
 
@@ -248,6 +497,12 @@ describe('classifyGenerationError', () => {
     ['permission_denied', '403 PERMISSION_DENIED: API key not valid'],
     ['model_not_found', '404 NOT_FOUND: model does not exist'],
     ['safety_blocked', 'Candidate blocked due to SAFETY'],
+    ['overloaded', '529 UNAVAILABLE: The service is currently overloaded'],
+    ['overloaded', 'HTTP 503 Service Unavailable'],
+    ['overloaded', 'The service is currently overloaded'],
+    ['overloaded', 'Service Unavailable'],
+    ['overloaded', 'Gemini API is temporarily unavailable'],
+    ['unknown', 'Gemini API returned HTTP 500'],
     ['unknown', 'something completely unexpected'],
   ])('classifies %p for message %p', (expected, message) => {
     expect(classifyGenerationError(message)).toBe(expected)
@@ -255,5 +510,25 @@ describe('classifyGenerationError', () => {
 
   it('prefers quota over generic wording when both match', () => {
     expect(classifyGenerationError('quota exceeded, please retry')).toBe('quota_exceeded')
+  })
+
+  it('keeps quota and timeout ahead of overload wording', () => {
+    expect(classifyGenerationError('429 quota exceeded, service unavailable')).toBe('quota_exceeded')
+    expect(classifyGenerationError('deadline exceeded while service was unavailable')).toBe('timeout')
+  })
+})
+
+describe('getModelInfo', () => {
+  it('reports the Nano Banana 3 1K pricing', () => {
+    const info = getModelInfo()
+
+    expect(info.name).toBe('gemini-nano-banana-3')
+    expect(info.pricing.tokensPerImage).toBe(1120)
+    expect(info.pricing.perMillionTokens).toBe(30.0)
+    expect((info.pricing.tokensPerImage / 1_000_000) * info.pricing.perMillionTokens).toBeCloseTo(
+      info.pricing.perImage,
+      6
+    )
+    expect(info.capabilities).toContain('Controllable Thinking Level')
   })
 })

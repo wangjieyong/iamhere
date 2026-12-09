@@ -5,6 +5,8 @@
  *
  * The real POST handler and the real generateImage implementation are imported.
  * Only the external boundaries (NextAuth, Prisma, Google SDK) are mocked.
+ * src/lib/gemini.ts imports ThinkingLevel and friends as types only, so the
+ * SDK mock below needs no additional runtime members.
  */
 import { NextRequest } from 'next/server'
 import { getServerSession } from 'next-auth/next'
@@ -89,6 +91,8 @@ describe('POST /api/generate', () => {
 
     process.env.GOOGLE_AI_API_KEY = 'test-api-key'
     delete process.env.GEMINI_IMAGE_MODEL
+    delete process.env.GEMINI_IMAGE_THINKING_LEVEL
+    delete process.env.GEMINI_IMAGE_SIZE
 
     mockGetServerSession.mockResolvedValue({
       user: { id: 'user-1', email: 'user@example.com' },
@@ -279,6 +283,27 @@ describe('POST /api/generate', () => {
     expect(mockUpsert).not.toHaveBeenCalled()
   })
 
+  it('returns 502 with the overloaded reason and never stores or charges usage on upstream 529', async () => {
+    __mockGenerateContent.mockRejectedValue(
+      new Error('529 UNAVAILABLE: The service is currently overloaded')
+    )
+
+    const response = await POST(buildRequest())
+    const body = await response.json()
+
+    expect(response.status).toBe(502)
+    expect(body.success).toBe(false)
+    expect(body.error.code).toBe('AI_SERVICE_ERROR')
+    expect(body.error.reason).toBe('overloaded')
+    expect(body.error.details).toBeUndefined()
+    expect(body.imageUrl).toBeUndefined()
+    expect(body.remainingUsage).toBeUndefined()
+    expect(__mockGenerateContent).toHaveBeenCalledTimes(1)
+    expect(mockTransaction).not.toHaveBeenCalled()
+    expect(mockCreate).not.toHaveBeenCalled()
+    expect(mockUpsert).not.toHaveBeenCalled()
+  })
+
   it('returns 503 with a configuration reason when the API key is missing', async () => {
     delete process.env.GOOGLE_AI_API_KEY
 
@@ -305,6 +330,22 @@ describe('POST /api/generate', () => {
     expect(mockCreate).toHaveBeenCalledTimes(1)
     expect(mockUpsert).toHaveBeenCalledTimes(1)
     expect(mockTransaction).toHaveBeenCalledTimes(1)
+  })
+
+  it('returns 502 without storing or charging usage when the model only returns an SVG image', async () => {
+    __mockGenerateContent.mockResolvedValue(imageResponse('image/svg+xml'))
+
+    const response = await POST(buildRequest())
+    const body = await response.json()
+
+    expect(response.status).toBe(502)
+    expect(body.error.code).toBe('AI_SERVICE_ERROR')
+    expect(body.error.reason).toBe('no_image')
+    expect(body.imageUrl).toBeUndefined()
+    expect(__mockGenerateContent).toHaveBeenCalledTimes(1)
+    expect(mockTransaction).not.toHaveBeenCalled()
+    expect(mockCreate).not.toHaveBeenCalled()
+    expect(mockUpsert).not.toHaveBeenCalled()
   })
 
   it('falls back to image/png when the model omits mimeType', async () => {
