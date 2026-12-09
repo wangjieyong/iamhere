@@ -44,6 +44,35 @@ describe('i18n homepage keys and brand', () => {
     expect(missing).toEqual([])
   })
 
+  it('defines every dynamically composed landing key used by steps, trust and testimonials', () => {
+    const dynamicKeys = [
+      ...['1', '2', '3'].flatMap((step) => [
+        `landing.steps.step${step}.label`,
+        `landing.steps.step${step}.title`,
+        `landing.steps.step${step}.description`,
+      ]),
+      'landing.steps.step1.imageAlt',
+      'landing.steps.step2.coordinates',
+      'landing.steps.step2.hint',
+      'landing.steps.step3.imageAlt',
+      ...['face', 'light', 'bilingual', 'privacy'].flatMap((key) => [
+        `landing.trust.${key}.title`,
+        `landing.trust.${key}.description`,
+      ]),
+      ...['1', '2', '3'].flatMap((key) => [
+        `landing.testimonials.${key}.quote`,
+        `landing.testimonials.${key}.name`,
+        `landing.testimonials.${key}.role`,
+      ]),
+    ];
+    const missing = dynamicKeys.filter((key) => !(key in translations.zh) || !(key in translations.en));
+    expect(missing).toEqual([]);
+    dynamicKeys.forEach((key) => {
+      expect(translations.zh[key].length).toBeGreaterThan(0);
+      expect(/[㐀-鿿]/.test(translations.en[key])).toBe(false);
+    });
+  });
+
   it('defines bilingual landing keys with no Chinese text in English values', () => {
     const landingKeys = Object.keys(translations.en).filter((key) => key.startsWith('landing.'))
     expect(landingKeys.length).toBeGreaterThan(100)

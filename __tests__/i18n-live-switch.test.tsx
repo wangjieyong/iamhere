@@ -112,6 +112,40 @@ describe('Live locale switching across UI components (AC-5)', () => {
     expect(screen.getByText('Logout')).toBeInTheDocument()
   })
 
+  it('uses the landing-only sign-in copy for the dark homepage variant while light pages keep Login', async () => {
+    mockUseSession.mockReturnValue({
+      data: null,
+      status: 'unauthenticated',
+      update: jest.fn(),
+    } as unknown as ReturnType<typeof useSession>)
+
+    render(
+      <div>
+        <LocaleControl />
+        <UserAvatar theme="dark" />
+        <UserAvatar />
+      </div>
+    )
+
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Login' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sign In' })).toHaveAttribute('href', '/auth/signin')
+    const darkButton = screen.getByRole('button', { name: 'Sign In' })
+    expect(darkButton.className).not.toContain('border')
+    expect(screen.getByRole('button', { name: 'Login' }).className).toContain('border')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to ZH' }))
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: '登录' })).toHaveLength(2)
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to EN' }))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Login' })).toBeInTheDocument()
+    })
+  })
+
   it('updates unauthenticated UserAvatar and cleans up listeners safely when components unmount', async () => {
     mockUseSession.mockReturnValue({
       data: null,

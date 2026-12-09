@@ -2,7 +2,7 @@
 
 import Image from 'next/image'
 import Link from 'next/link'
-import { Check, Heart, MoveHorizontal } from 'lucide-react'
+import { Check, CircleCheck, Heart, MapPin, MoveHorizontal, ShieldCheck, Zap } from 'lucide-react'
 import { useTranslation } from '@/hooks/use-translation'
 import {
   buildCreateHref,
@@ -11,7 +11,7 @@ import {
   type ShowcaseDestination,
   type ShowcaseId,
 } from '@/lib/showcase-data'
-import { formatMessage, scrollToLandingSection } from './landing-utils'
+import { formatCoordinatesText, formatMessage, localizedText, scrollToLandingSection } from './landing-utils'
 import styles from './landing.module.css'
 
 interface HeroShowcaseProps {
@@ -25,85 +25,106 @@ const HERO_IMAGES = HERO_SHOWCASE_IDS.map((id) => getShowcaseDestination(id)).fi
 )
 
 const CORNERS = [
-  { top: 14, left: 14, borderTopWidth: 2, borderLeftWidth: 2 },
-  { top: 14, right: 14, borderTopWidth: 2, borderRightWidth: 2 },
-  { bottom: 14, left: 14, borderBottomWidth: 2, borderLeftWidth: 2 },
-  { bottom: 14, right: 14, borderBottomWidth: 2, borderRightWidth: 2 },
+  { top: 14, left: 14, borderTopWidth: 1, borderLeftWidth: 1 },
+  { top: 14, right: 14, borderTopWidth: 1, borderRightWidth: 1 },
+  { bottom: 14, left: 14, borderBottomWidth: 1, borderLeftWidth: 1 },
+  { bottom: 14, right: 14, borderBottomWidth: 1, borderRightWidth: 1 },
+] as const
+
+/** 特性速览条：闪电 / 盾牌 / 圆勾 三个语义图标 */
+const FEATURES = [
+  { key: 'landing.hero.feature.fast', Icon: Zap },
+  { key: 'landing.hero.feature.privacy', Icon: ShieldCheck },
+  { key: 'landing.hero.feature.free', Icon: CircleCheck },
 ] as const
 
 export function HeroShowcase({ selected, onSelectDestination, onOpenCompare }: HeroShowcaseProps) {
   const { t, locale } = useTranslation()
   const name = selected.name[locale]
   const createHref = buildCreateHref(selected.id)
-
-  const featureKeys = [
-    'landing.hero.feature.fast',
-    'landing.hero.feature.privacy',
-    'landing.hero.feature.free',
-  ] as const
+  const coordinates = formatCoordinatesText(selected.lat, selected.lng)
 
   return (
-    <section className="relative mx-auto max-w-7xl px-4 pb-20 pt-12 sm:px-6 sm:pt-16 lg:px-8 lg:pb-28 lg:pt-20">
-      <div className="grid items-center gap-12 lg:grid-cols-12 lg:gap-10">
+    <section className={`${styles.hero} ${styles.container}`} aria-labelledby="landing-hero-title">
+      <div className={styles.heroGrid}>
         {/* 左侧文案与目的地选择 */}
-        <div className="lg:col-span-5">
-          <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium tracking-wide text-[#e8ebf1]">
-            <span className={styles.pulseDot} aria-hidden="true" />
+        <div className={styles.heroCopy}>
+          <span className={styles.heroBadge}>
+            <span className={styles.heroPulseDot} aria-hidden="true" />
             {t('landing.hero.badge')}
           </span>
 
-          <h1 className="mt-6 text-4xl font-bold leading-[1.1] tracking-tight text-[#f4f1ea] sm:text-5xl lg:text-6xl">
-            {t('landing.hero.title')}
+          <h1 id="landing-hero-title" className={styles.heroTitle}>
+            {t('landing.hero.titlePrefix')}
+            <span className={styles.gradientText}>{t('landing.hero.titleHighlight')}</span>
+            {t('landing.hero.titleSuffix')}
           </h1>
-          <p className="mt-5 max-w-xl text-base leading-7 text-[#a0a6b3] sm:text-lg">
-            {t('landing.hero.subtitle')}
-          </p>
+          <p className={styles.heroSubtitle}>{t('landing.hero.subtitle')}</p>
 
-          {/* 目的地缩略卡 */}
-          <div className="mt-7 grid grid-cols-4 gap-2 sm:gap-3" role="group" aria-label={t('landing.hero.destinationGroup')}>
-            {HERO_IMAGES.map((item) => {
-              const isActive = item.id === selected.id
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`${styles.thumb} min-w-0 rounded-xl p-1.5 text-left sm:p-2`}
-                  aria-pressed={isActive}
-                  onClick={() => onSelectDestination(item.id)}
-                >
-                  <div className="relative aspect-[4/5] overflow-hidden rounded-lg">
-                    <Image
-                      src={item.image}
-                      alt=""
-                      fill
-                      sizes="(max-width: 640px) 20vw, 110px"
-                      className="object-cover"
-                    />
-                  </div>
-                  <span
-                    className={`mt-2 block truncate text-xs sm:text-sm ${
-                      isActive ? 'font-semibold text-[#f5a524]' : 'text-[#a0a6b3]'
-                    }`}
+          {/* 目的地选择器玻璃容器 */}
+          <div className={styles.destPicker}>
+            <div className={styles.pickerHead}>
+              <span className={styles.pickerHint}>
+                <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('landing.hero.picker.label')}
+              </span>
+              <span className={`${styles.pickerCoords} ${styles.mono}`} data-testid="hero-coordinates">
+                <span className="sr-only">{t('landing.hero.picker.coordinates')}: </span>
+                {coordinates}
+              </span>
+            </div>
+            <div
+              className={styles.thumbGrid}
+              role="group"
+              aria-label={t('landing.hero.destinationGroup')}
+              data-testid="hero-destinations"
+            >
+              {HERO_IMAGES.map((item) => {
+                const isActive = item.id === selected.id
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-showcase-id={item.id}
+                    className={`${styles.thumb} ${isActive ? styles.thumbActive : ''}`}
+                    aria-pressed={isActive}
+                    onClick={() => onSelectDestination(item.id)}
                   >
-                    {item.name[locale]}
-                  </span>
-                </button>
-              )
-            })}
+                    <span className={styles.thumbMedia}>
+                      <Image
+                        src={item.image}
+                        alt=""
+                        fill
+                        sizes="(max-width: 640px) 22vw, 140px"
+                        className="object-cover"
+                      />
+                      <span className={styles.thumbOverlay} aria-hidden="true" />
+                      <span className={styles.thumbText}>
+                        <span className={styles.thumbName}>{item.heroName[locale]}</span>
+                        <span className={styles.thumbLighting}>{item.lighting[locale]}</span>
+                      </span>
+                      <span className={styles.thumbCheck} aria-hidden="true">
+                        <Check className="h-3 w-3" strokeWidth={3} />
+                      </span>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
           </div>
 
           {/* CTA */}
-          <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className={styles.heroCtas}>
             <Link
               href={createHref}
               data-testid="hero-primary-cta"
-              className={`${styles.primaryButton} inline-flex h-12 items-center justify-center rounded-full px-6 text-base font-semibold`}
+              className={`${styles.primaryButton} ${styles.ctaRounded} inline-flex h-12 items-center justify-center px-6 text-base`}
             >
               {formatMessage(t('landing.hero.cta'), { destination: name })}
             </Link>
             <button
               type="button"
-              className={`${styles.ghostButton} inline-flex h-12 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium`}
+              className={`${styles.ghostButton} ${styles.ctaRounded} inline-flex h-12 items-center justify-center gap-2 px-5 text-sm font-medium`}
               onClick={() => scrollToLandingSection('compare')}
             >
               <MoveHorizontal className="h-4 w-4" aria-hidden="true" />
@@ -111,10 +132,10 @@ export function HeroShowcase({ selected, onSelectDestination, onOpenCompare }: H
             </button>
           </div>
 
-          <ul className="mt-7 flex flex-col gap-2 text-sm text-[#a0a6b3] sm:flex-row sm:flex-wrap sm:gap-x-5 sm:gap-y-2">
-            {featureKeys.map((key) => (
-              <li key={key} className="flex items-center gap-2">
-                <Check className="h-4 w-4 text-[#f5a524]" aria-hidden="true" />
+          <ul className={styles.heroFeatures}>
+            {FEATURES.map(({ key, Icon }) => (
+              <li key={key}>
+                <Icon className="h-4 w-4" aria-hidden="true" />
                 {t(key)}
               </li>
             ))}
@@ -122,8 +143,8 @@ export function HeroShowcase({ selected, onSelectDestination, onOpenCompare }: H
         </div>
 
         {/* 右侧视觉舞台 */}
-        <div className="min-w-0 lg:col-span-7">
-          <div className="relative mx-auto w-full max-w-[520px]">
+        <div className={styles.heroStage}>
+          <div className={styles.heroFrame}>
             <div className={styles.stage} data-testid="hero-stage">
               <Image
                 key={selected.id}
@@ -131,7 +152,7 @@ export function HeroShowcase({ selected, onSelectDestination, onOpenCompare }: H
                 alt={formatMessage(t('landing.hero.stageAlt'), { destination: name })}
                 fill
                 priority
-                sizes="(max-width: 640px) 100vw, 520px"
+                sizes="(max-width: 640px) 100vw, 449px"
                 className={`${styles.stageImage} object-cover`}
               />
 
@@ -145,67 +166,87 @@ export function HeroShowcase({ selected, onSelectDestination, onOpenCompare }: H
                 />
               ))}
 
-              {/* GPS / 相机参数 HUD */}
+              {/* 顶部 HUD：左 GPS 药丸，右 AFTER 徽标 */}
               <div className={styles.hud} aria-label={t('landing.hero.viewfinder')}>
-                <span className={`${styles.hudItem} ${styles.mono}`}>
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#38bdf8]" aria-hidden="true" />
-                  {t('landing.hero.hud.gps')} {selected.lat.toFixed(4)}, {selected.lng.toFixed(4)}
+                <span className={`${styles.hudItem} ${styles.mono}`} data-testid="hero-hud">
+                  <span className={styles.gpsDot} aria-hidden="true" />
+                  {coordinates} · {selected.camera}
                 </span>
-                <span className={`${styles.hudItem} ${styles.mono} hidden sm:inline-flex`}>
-                  {t('landing.hero.hud.cam')} {selected.exif}
-                </span>
+                <span className={styles.afterBadge}>{t('landing.hero.afterBadge')}</span>
               </div>
             </div>
 
-            {/* 浮层：< 640px 进入正常文档流，避免与成片或彼此重叠 */}
-            <div className="mt-3 flex flex-col gap-3 sm:mt-0 sm:block">
+            {/* 浮层：< 640px 进入正常文档流；≥ 640px 绝对定位 */}
+            <div className={styles.heroOverlays}>
               {selected.beforeImage && (
-                <button
-                  type="button"
-                  className={`${styles.beforeCard} flex w-full items-center gap-3 rounded-xl p-2 sm:absolute sm:bottom-24 sm:left-[-16px] sm:w-auto sm:max-w-[190px] sm:flex-col sm:items-start sm:gap-2 sm:p-2.5`}
-                  onClick={onOpenCompare}
-                  data-testid="hero-before-card"
-                >
-                  <div className="relative aspect-square w-20 shrink-0 overflow-hidden rounded-lg sm:aspect-[4/5] sm:w-full">
-                    <Image
-                      src={selected.beforeImage}
-                      alt={t('landing.hero.beforeAlt')}
-                      fill
-                      sizes="160px"
-                      className="object-cover"
-                    />
-                  </div>
-                  <span className="min-w-0">
-                    <span className="block text-xs font-semibold tracking-wide text-[#f4f1ea]">
-                      {t('landing.hero.beforeBadge')}
+                <>
+                  <svg
+                    className={styles.beforeArrow}
+                    viewBox="0 0 84 84"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeDasharray="5 6"
+                    aria-hidden="true"
+                  >
+                    <path d="M8 80 C 14 44, 36 18, 72 10" />
+                    <path d="M58 8 L 74 9 L 70 24" strokeWidth="2.2" strokeDasharray="none" />
+                  </svg>
+                  <button
+                    type="button"
+                    className={styles.beforeCard}
+                    onClick={onOpenCompare}
+                    aria-label={formatMessage(t('landing.hero.beforeAria'), { destination: name })}
+                    data-testid="hero-before-card"
+                  >
+                    <span className={styles.beforeMedia}>
+                      <Image
+                        src={selected.beforeImage}
+                        alt={t('landing.hero.beforeAlt')}
+                        fill
+                        sizes="138px"
+                        className="object-cover"
+                      />
+                      <span className={styles.beforePill}>{t('landing.hero.beforeBadge')}</span>
                     </span>
-                    <span className="mt-0.5 block text-xs leading-5 text-[#a0a6b3]">
-                      {t('landing.hero.beforeHint')}
-                    </span>
-                  </span>
-                </button>
+                    <span className={styles.beforeCaption}>{t('landing.hero.beforeHint')}</span>
+                  </button>
+                </>
               )}
 
+              {/* 好友社交通知：内容随目的地整体切换，仅用 CSS 淡入 */}
               <div
-                className={`${styles.socialCard} w-full rounded-xl p-3 sm:absolute sm:bottom-4 sm:right-4 sm:w-[240px]`}
+                key={selected.id}
+                className={styles.socialCard}
                 data-testid="hero-social-card"
               >
-                <div className="flex items-center gap-2">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-[#f5a524] to-[#ff7e47] text-xs font-bold text-[#1a1206]">
-                    {selected.social.username.slice(1, 2).toUpperCase()}
+                <span
+                  className={styles.socialAvatar}
+                  style={{ background: selected.social.avatarGradient }}
+                  aria-hidden="true"
+                >
+                  {selected.social.username.slice(1, 2).toUpperCase()}
+                </span>
+                <span className={styles.socialBody}>
+                  <span className={styles.socialMeta}>
+                    <strong>{selected.social.username}</strong>
+                    <span className={styles.socialTime}>{localizedText(selected.social.time, locale)}</span>
                   </span>
-                  <span className="truncate text-xs font-semibold text-[#f4f1ea]">
-                    {selected.social.username}
+                  <span className={styles.socialSource}>
+                    {localizedText(selected.social.channel, locale)}
                   </span>
-                </div>
-                <p className="mt-2 text-xs leading-5 text-[#d4d8e0]">{selected.social.body[locale]}</p>
-                <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-[#a0a6b3]">
-                  <span className="truncate">{selected.social.context[locale]}</span>
-                  <span className="inline-flex shrink-0 items-center gap-1">
-                    <Heart className="h-3 w-3 text-[#ff7e47]" aria-hidden="true" />
-                    {formatMessage(t('landing.hero.socialLikes'), { count: 2418 })}
-                  </span>
-                </div>
+                  <span className={styles.socialText}>{selected.social.body[locale]}</span>
+                </span>
+                <span
+                  className={`${styles.socialLikes} ${styles.mono}`}
+                  aria-label={formatMessage(t('landing.hero.socialLikes'), { count: selected.social.likes })}
+                  data-testid="hero-social-likes"
+                >
+                  <Heart className="h-3.5 w-3.5" fill="currentColor" aria-hidden="true" />
+                  <span aria-hidden="true">{selected.social.likes}</span>
+                </span>
               </div>
             </div>
           </div>

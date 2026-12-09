@@ -13,10 +13,22 @@ interface UserAvatarProps {
   theme?: SharedTheme
 }
 
+/** 暗色首页：无边框轻量幽灵按钮；浅色子页保持既有 outline 外观与 ui.login 文案 */
 const LOGIN_BUTTON_CLASS: Record<SharedTheme, string> = {
   light: "",
   dark:
-    "shrink-0 whitespace-nowrap px-2.5 text-xs sm:px-3 sm:text-sm border-white/20 bg-white/5 text-gray-100 hover:bg-white/10 hover:text-amber-300 backdrop-blur",
+    "shrink-0 whitespace-nowrap px-3 text-gray-200 font-medium hover:bg-white/5 hover:text-amber-300 focus-visible:ring-amber-400/70",
+}
+
+const LOGIN_BUTTON_VARIANT: Record<SharedTheme, "outline" | "ghost"> = {
+  light: "outline",
+  dark: "ghost",
+}
+
+/** 首页专用登录文案 key；浅色子页继续使用共享 ui.login */
+const LOGIN_LABEL_KEY: Record<SharedTheme, string> = {
+  light: "ui.login",
+  dark: "landing.nav.signIn",
 }
 
 const TRIGGER_CLASS: Record<SharedTheme, string> = {
@@ -84,8 +96,8 @@ export function UserAvatar({ theme = "light" }: UserAvatarProps = {}) {
   if (!session?.user) {
     return (
       <Link href="/auth/signin">
-        <Button variant="outline" size="sm" className={LOGIN_BUTTON_CLASS[theme]}>
-          {t('ui.login')}
+        <Button variant={LOGIN_BUTTON_VARIANT[theme]} size="sm" className={LOGIN_BUTTON_CLASS[theme]}>
+          {t(LOGIN_LABEL_KEY[theme])}
         </Button>
       </Link>
     )

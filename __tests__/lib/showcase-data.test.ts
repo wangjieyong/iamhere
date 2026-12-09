@@ -1,13 +1,31 @@
 import {
   COMPARE_MATRIX_IDS,
+  GALLERY_SHOWCASE_IDS,
   HERO_SHOWCASE_IDS,
   SHOWCASE_DESTINATIONS,
+  SHOWCASE_GALLERY_FILTERS,
   buildCreateHref,
   filterShowcaseDestinations,
   getShowcaseDestination,
   projectGeoToPercent,
   resolveShowcaseDestination,
 } from '@/lib/showcase-data';
+
+const CJK_PATTERN = /[\u3400-\u9fff]/;
+
+const LOCALIZED_FIELDS = [
+  'name',
+  'subtitle',
+  'address',
+  'description',
+  'tag',
+  'heroName',
+  'lighting',
+  'sceneLabel',
+  'galleryLocation',
+  'mapTitle',
+  'searchTerm',
+] as const
 
 const AUTHORITATIVE_DESTINATIONS = [
   {
@@ -101,12 +119,92 @@ describe('showcase-data contract', () => {
     expect(COMPARE_MATRIX_IDS).toEqual(['paris', 'tokyo', 'santorini', 'swiss']);
   });
 
-  it('keeps every gallery category populated with at least 2 photos', () => {
-    expect(filterShowcaseDestinations('all')).toHaveLength(7);
-    expect(filterShowcaseDestinations('city')).toHaveLength(4);
-    expect(filterShowcaseDestinations('night')).toHaveLength(4);
-    expect(filterShowcaseDestinations('nature')).toHaveLength(3);
-    expect(filterShowcaseDestinations('couple')).toHaveLength(4);
+  it('keeps every gallery category populated with at least 3 photos in the explicit bento order', () => {
+    expect(GALLERY_SHOWCASE_IDS).toEqual(['paris', 'tokyo', 'venice', 'santorini', 'kyoto', 'iceland', 'swiss']);
+    expect(filterShowcaseDestinations('all').map((item) => item.id)).toEqual(GALLERY_SHOWCASE_IDS);
+    SHOWCASE_GALLERY_FILTERS.forEach((filter) => {
+      expect(filterShowcaseDestinations(filter).length).toBeGreaterThanOrEqual(3);
+    });
+    expect(filterShowcaseDestinations('city').map((item) => item.id)).toEqual(['paris', 'tokyo', 'venice', 'kyoto']);
+    expect(filterShowcaseDestinations('night').map((item) => item.id)).toEqual(['tokyo', 'venice', 'kyoto', 'iceland']);
+    expect(filterShowcaseDestinations('nature').map((item) => item.id)).toEqual(['santorini', 'iceland', 'swiss']);
+    expect(filterShowcaseDestinations('couple').map((item) => item.id)).toEqual([
+      'paris',
+      'santorini',
+      'kyoto',
+      'iceland',
+    ]);
+  });
+
+  it('defines the hero names, lighting, scene labels, gallery locations and map titles bilingually without CJK in English', () => {
+    const expectPair = (actual: { zh: string; en: string }, zh: string, en: string) => {
+      expect(actual.zh).toBe(zh);
+      expect(actual.en).toBe(en);
+    };
+
+    expectPair(getShowcaseDestination('paris')!.heroName, '巴黎·塞纳河', 'Paris, Seine');
+    expectPair(getShowcaseDestination('paris')!.lighting, '日落金光', 'Golden Hour');
+    expectPair(getShowcaseDestination('tokyo')!.heroName, '东京·涩谷', 'Tokyo, Shibuya');
+    expectPair(getShowcaseDestination('tokyo')!.lighting, '雨后蓝调', 'Blue Hour');
+    expectPair(getShowcaseDestination('santorini')!.heroName, '圣托里尼', 'Santorini, Oia');
+    expectPair(getShowcaseDestination('santorini')!.lighting, '爱琴海午后', 'Aegean Sun');
+    expectPair(getShowcaseDestination('swiss')!.heroName, '瑞士·雪山', 'Swiss Alps');
+    expectPair(getShowcaseDestination('swiss')!.lighting, '冬日初雪', 'Alpenglow');
+    expectPair(getShowcaseDestination('paris')!.sceneLabel, '独行旅拍', 'Solo Travel Portrait');
+    expectPair(getShowcaseDestination('tokyo')!.sceneLabel, '雨夜街拍', 'Rainy Night Street Shot');
+    expectPair(getShowcaseDestination('venice')!.sceneLabel, '男士旅拍', "Men's Travel Portrait");
+    expectPair(getShowcaseDestination('santorini')!.sceneLabel, '海岛度假', 'Island Getaway');
+    expectPair(getShowcaseDestination('kyoto')!.sceneLabel, '情侣合照', 'Couple Photo');
+    expectPair(getShowcaseDestination('iceland')!.sceneLabel, '极光实景', 'Aurora Scene');
+    expectPair(getShowcaseDestination('swiss')!.sceneLabel, '雪山木屋', 'Alpine Cabin');
+    expectPair(getShowcaseDestination('paris')!.galleryLocation, '法国 · 巴黎塞纳河畔', 'France · Seine Riverside, Paris');
+    expectPair(getShowcaseDestination('paris')!.mapTitle, '巴黎 · 塞纳河畔咖啡馆', 'Paris · Seine Riverside Café');
+    expectPair(getShowcaseDestination('kyoto')!.mapTitle, '京都 · 祇园灯笼石板巷', 'Kyoto · Gion Lantern Lane');
+
+    SHOWCASE_DESTINATIONS.forEach((item) => {
+      LOCALIZED_FIELDS.forEach((field) => {
+        expect(item[field].zh.length).toBeGreaterThan(0);
+        expect(item[field].en.length).toBeGreaterThan(0);
+        expect(CJK_PATTERN.test(item[field].en)).toBe(false);
+      });
+      ['channel', 'time', 'body', 'context'].forEach((field) => {
+        const text = item.social[field as 'channel'];
+        expect(text.zh.length).toBeGreaterThan(0);
+        expect(text.en.length).toBeGreaterThan(0);
+        expect(CJK_PATTERN.test(text.en)).toBe(false);
+      });
+      expect(item.camera).toMatch(/^\d+mm f\/\d/);
+      expect(item.image).toMatch(/^\/images\/showcase\//);
+      if (item.beforeImage) expect(item.beforeImage).toMatch(/^\/images\/showcase\//);
+    });
+  });
+
+  it('drives social likes and map pin positions from the data layer per destination', () => {
+    const expectedLikes = {
+      paris: 148,
+      tokyo: 219,
+      santorini: 186,
+      swiss: 172,
+      venice: 163,
+      kyoto: 205,
+      iceland: 191,
+    };
+    const expectedPositions = {
+      iceland: [24, 25],
+      paris: [34, 41],
+      swiss: [49, 44],
+      venice: [44, 60],
+      santorini: [56, 75],
+      kyoto: [73, 62],
+      tokyo: [85, 44],
+    };
+    SHOWCASE_DESTINATIONS.forEach((item) => {
+      expect(item.social.likes).toBe(expectedLikes[item.id as keyof typeof expectedLikes]);
+      expect(item.social.likes).not.toBe(2418);
+      expect(item.social.avatarGradient).toMatch(/^linear-gradient\(/);
+      const [x, y] = expectedPositions[item.id as keyof typeof expectedPositions];
+      expect(item.mapPosition).toEqual({ x, y });
+    });
   });
 
   it('resolves showcase ids first, then popular location ids, and returns null otherwise', () => {

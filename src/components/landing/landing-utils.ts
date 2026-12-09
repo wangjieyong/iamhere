@@ -29,12 +29,19 @@ export function localizedText(
   return text[locale] ?? text.en
 }
 
-/** 平滑滚动到首页锚点区块；不支持的 environments（如测试环境）安全忽略 */
+/** 是否请求减少动态效果；不支持的 environments（如测试环境）视为未请求 */
+export function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+/** 滚动到首页锚点区块；减少动态效果时使用瞬时滚动，不支持的 environments（如测试环境）安全忽略 */
 export function scrollToLandingSection(sectionId: string): void {
   if (typeof document === 'undefined') return
   const target = document.getElementById(sectionId)
   if (!target) return
   if (typeof target.scrollIntoView === 'function') {
-    target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    // 显式传入的 behavior: 'smooth' 不会被 CSS scroll-behavior: auto 覆盖，因此在此按偏好选择
+    target.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
   }
 }
