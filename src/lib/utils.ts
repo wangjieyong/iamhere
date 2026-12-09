@@ -45,10 +45,13 @@ const RESERVED_FILENAME_CHARS = /[\\/:*?"<>|\u0000-\u001f\u007f]/g
 /**
  * 生成下载文件名：优先地点 name，其次 address，最后回退 travel；
  * 清理文件系统保留字符，避免出现 "undefined"。
+ * 扩展名跟随成图真实 MIME（mimeType），避免 PNG 被存成 .jpg；
+ * 未传 mimeType 时保持历史行为，默认 .jpg。
  */
 export function buildDownloadFilename(
   location?: { name?: string | null; address?: string | null } | null,
-  timestamp: number = Date.now()
+  timestamp: number = Date.now(),
+  mimeType?: string
 ): string {
   const name = typeof location?.name === 'string' ? location.name.trim() : ''
   const address = typeof location?.address === 'string' ? location.address.trim() : ''
@@ -62,7 +65,10 @@ export function buildDownloadFilename(
     .slice(0, 60)
     .replace(/[-.]+$/g, '')
 
-  return `snaphere-${safeBase || 'travel'}-${timestamp}.jpg`
+  const extension =
+    mimeType === undefined ? 'jpg' : getExtensionFromContentType(mimeType)
+
+  return `snaphere-${safeBase || 'travel'}-${timestamp}.${extension}`
 }
 
 /**

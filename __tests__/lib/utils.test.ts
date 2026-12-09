@@ -20,6 +20,27 @@ describe('buildDownloadFilename', () => {
     )
   })
 
+  it.each([
+    ['image/png', 'png'],
+    ['image/webp', 'webp'],
+    ['image/jpeg', 'jpg'],
+    ['image/jpg', 'jpg'],
+    ['IMAGE/PNG', 'png'],
+  ])('derives the extension from mimeType %p', (mimeType, extension) => {
+    expect(buildDownloadFilename({ name: 'Paris' }, timestamp, mimeType)).toBe(
+      `snaphere-Paris-${timestamp}.${extension}`
+    )
+  })
+
+  it('keeps the legacy .jpg extension when mimeType is omitted', () => {
+    expect(buildDownloadFilename({ name: 'Paris' }, timestamp, undefined)).toBe(
+      'snaphere-Paris-1700000000000.jpg'
+    )
+    expect(buildDownloadFilename({ name: 'Paris' }, timestamp)).toBe(
+      'snaphere-Paris-1700000000000.jpg'
+    )
+  })
+
   it.each([{}, null, undefined, { name: '   ' }])(
     'falls back to travel for empty location %p',
     (location) => {

@@ -1,13 +1,31 @@
-import { GoogleGenAI, Modality, type Part } from '@google/genai';
+import {
+  GoogleGenAI,
+  Modality,
+  type GenerateContentConfig,
+  type Part,
+  type ThinkingLevel,
+} from '@google/genai';
+import { GALLERY_CONFIG } from '@/lib/constants';
+import { sanitizeLogMessage } from '@/lib/utils';
 
-// 默认生图模型（GA，Nano Banana 2.1）。人物一致性是本产品图融合场景的核心指标，
-// 且单价低于前代。gemini-2.5-flash-image 将于 2027-03-15 退役，不要回退。
+// 默认生图模型（GA，Nano Banana 3，2026-12-08 发布）。相比 Nano Banana 2.1，
+// 人物一致性显著提升，是本产品「自拍 → 实景旅拍」的核心指标；1K 输出单价持平。
 // 模型退役或账号不可用时，通过 GEMINI_IMAGE_MODEL 切换，不要改代码、
-// 不要回退到已退役的 *-preview 模型。
-const DEFAULT_IMAGE_MODEL = 'gemini-nano-banana-2.1';
+// 不要回退到已退役的 *-preview 模型（推荐回滚备选：gemini-nano-banana-2.1）。
+const DEFAULT_IMAGE_MODEL = 'gemini-nano-banana-3';
 const MODEL_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-const IMAGE_MIME_PATTERN = /^image\/[a-z0-9.+-]+$/i;
 const DEFAULT_IMAGE_MIME_TYPE = 'image/png';
+// 成图必须能被 /api/gallery/[id]/image 读取并转码：复用图库流接口的光栅图白名单，
+// 显式拒绝 image/svg+xml 等可携带脚本的非光栅类型。
+const ALLOWED_OUTPUT_MIME_TYPES: readonly string[] =
+  GALLERY_CONFIG.IMAGE_STREAM.ALLOWED_MIME_TYPES;
+// Nano Banana 3 的可控思考等级。LOW 不是该模型的合法取值。
+const ALLOWED_THINKING_LEVELS = ['MINIMAL', 'MEDIUM', 'HIGH'] as const;
+type AllowedThinkingLevel = (typeof ALLOWED_THINKING_LEVELS)[number];
+const DEFAULT_NANO_BANANA_3_THINKING_LEVEL: AllowedThinkingLevel = 'MEDIUM';
+// 当前成图以 Base64 直存数据库并经 JSON 同步返回，超过 1K 会击穿
+// Vercel Serverless 4.5 MB 响应体上限；高清档位需先接入对象存储。
+const ALLOWED_IMAGE_SIZE = '1K';
 // 单次生成必须小于 vercel.json 的 maxDuration（30s），为路由后续入库留出余量。
 const GENERATION_TIMEOUT_MS = 25_000;
 
@@ -60,9 +78,10 @@ export type ImageGenerationErrorReason =
   | 'model_not_found'
   | 'safety_blocked'
   | 'no_image'
+  | 'overloaded'
   | 'unknown';
 
-// 根据上游错误消息分类。匹配顺序有优先级：配额/超时优先于通用的网络错误。
+// 根据上游错误消息分类。匹配顺序有优先级：配额/超时优先于过载，过载优先于通用的网络/未知错误。
 export function classifyGenerationError(message: string): ImageGenerationErrorReason {
   const normalized = message.toLowerCase();
 
@@ -71,6 +90,9 @@ export function classifyGenerationError(message: string): ImageGenerationErrorRe
   }
   if (/deadline|timed? ?out|etimedout|aborted/.test(normalized)) {
     return 'timeout';
+  }
+  if (/\b529\b|\b503\b|overloaded|service unavailable|temporarily unavailable/.test(normalized)) {
+    return 'overloaded';
   }
   if (/econnrefused|enotfound|econnreset|fetch failed|network|socket hang up|dns/.test(normalized)) {
     return 'network';
@@ -115,9 +137,51 @@ export function getImageModelName(): string {
   return process.env.GEMINI_IMAGE_MODEL?.trim() || DEFAULT_IMAGE_MODEL;
 }
 
-function normalizeMimeType(value?: string): string {
+// 规范化模型返回的成图 MIME：缺失/空值回退 PNG，image/jpg 归一化为 image/jpeg，
+// 其余非白名单类型返回 null（调用方必须跳过该 part，不得改成 PNG 入库）。
+function normalizeOutputMimeType(value?: string | null): string | null {
   const normalized = value?.trim().toLowerCase();
-  return normalized && IMAGE_MIME_PATTERN.test(normalized) ? normalized : DEFAULT_IMAGE_MIME_TYPE;
+  if (!normalized) {
+    return DEFAULT_IMAGE_MIME_TYPE;
+  }
+
+  const canonical = normalized === 'image/jpg' ? 'image/jpeg' : normalized;
+  return ALLOWED_OUTPUT_MIME_TYPES.includes(canonical) ? canonical : null;
+}
+
+// 解析 GEMINI_IMAGE_THINKING_LEVEL：显式配置时原样（归一化大写）透传；未配置时仅
+// Nano Banana 3 默认使用 MEDIUM，回切其他模型不附加 thinkingConfig，避免上游 400。
+function resolveThinkingLevel(
+  model: string
+): { thinkingLevel?: AllowedThinkingLevel; error?: string } {
+  const configured = process.env.GEMINI_IMAGE_THINKING_LEVEL?.trim().toUpperCase();
+  if (configured) {
+    if ((ALLOWED_THINKING_LEVELS as readonly string[]).includes(configured)) {
+      return { thinkingLevel: configured as AllowedThinkingLevel };
+    }
+    return {
+      error: `Invalid GEMINI_IMAGE_THINKING_LEVEL value "${configured}"; expected one of ${ALLOWED_THINKING_LEVELS.join(', ')} (LOW is not supported)`,
+    };
+  }
+
+  if (model === DEFAULT_IMAGE_MODEL) {
+    return { thinkingLevel: DEFAULT_NANO_BANANA_3_THINKING_LEVEL };
+  }
+  return {};
+}
+
+// 解析 GEMINI_IMAGE_SIZE：当前仅允许未设置或 1K。
+function resolveImageSize(): { imageSize?: string; error?: string } {
+  const configured = process.env.GEMINI_IMAGE_SIZE?.trim().toUpperCase();
+  if (!configured) {
+    return {};
+  }
+  if (configured === ALLOWED_IMAGE_SIZE) {
+    return { imageSize: ALLOWED_IMAGE_SIZE };
+  }
+  return {
+    error: `Invalid GEMINI_IMAGE_SIZE value "${configured}"; only ${ALLOWED_IMAGE_SIZE} is supported`,
+  };
 }
 
 // 构建优化的提示词。
@@ -196,12 +260,40 @@ export async function generateImage(request: ImageGenerationRequest): Promise<Im
     };
   }
 
+  const thinking = resolveThinkingLevel(model);
+  if (thinking.error) {
+    console.error('[Gemini] Invalid GEMINI_IMAGE_THINKING_LEVEL configuration', {
+      model,
+      error: thinking.error,
+    });
+    return {
+      success: false,
+      errorKind: 'configuration',
+      error: thinking.error,
+    };
+  }
+
+  const imageSize = resolveImageSize();
+  if (imageSize.error) {
+    console.error('[Gemini] Invalid GEMINI_IMAGE_SIZE configuration', {
+      model,
+      error: imageSize.error,
+    });
+    return {
+      success: false,
+      errorKind: 'configuration',
+      error: imageSize.error,
+    };
+  }
+
   const optimizedPrompt = buildOptimizedPrompt(request);
   const startedAt = Date.now();
 
   try {
     const ai = new GoogleGenAI({
       apiKey,
+      // @google/genai 3.x 默认切到 v1；生图链路依赖 v1beta 的参数与响应，显式锁定。
+      apiVersion: 'v1beta',
       httpOptions: {
         timeout: GENERATION_TIMEOUT_MS,
         // 显式固定为单次调用：429/5xx/超时都不允许 SDK 自动重试计费生图。
@@ -220,34 +312,67 @@ export async function generateImage(request: ImageGenerationRequest): Promise<Im
       });
     }
 
+    const config: GenerateContentConfig = {
+      responseModalities: [Modality.IMAGE, Modality.TEXT],
+    };
+    if (thinking.thinkingLevel) {
+      config.thinkingConfig = {
+        // SDK 的 ThinkingLevel 是字符串枚举，这里以等价字面量传入，避免引入运行时枚举依赖。
+        thinkingLevel: thinking.thinkingLevel as ThinkingLevel,
+        includeThoughts: false,
+      };
+    }
+    if (imageSize.imageSize) {
+      config.imageConfig = { imageSize: imageSize.imageSize };
+    }
+
     const response = await ai.models.generateContent({
       model,
       contents: contentParts,
-      config: {
-        responseModalities: [Modality.IMAGE, Modality.TEXT],
-      },
+      config,
     });
 
     const responseParts = response.candidates?.[0]?.content?.parts ?? [];
     let imageData: string | undefined;
     let mimeType: string | undefined;
 
+    // Nano Banana 3 可能返回 part.thought === true 的中间思考图，以及 SVG 等非光栅图；
+    // 两者都不得入库。只有「最后一个合法正式图」生效，被跳过的 part 不覆盖已选结果。
+    let filteredImageParts = 0;
     for (const part of responseParts) {
-      if (part.inlineData?.data) {
-        imageData = part.inlineData.data;
-        mimeType = normalizeMimeType(part.inlineData.mimeType);
+      if (part.thought === true) {
+        if (part.inlineData?.data) {
+          filteredImageParts += 1;
+        }
+        continue;
       }
+      if (!part.inlineData?.data) {
+        continue;
+      }
+      const normalizedMimeType = normalizeOutputMimeType(part.inlineData.mimeType);
+      if (!normalizedMimeType) {
+        filteredImageParts += 1;
+        continue;
+      }
+      imageData = part.inlineData.data;
+      mimeType = normalizedMimeType;
     }
 
     if (!imageData) {
       const finishReason = response.candidates?.[0]?.finishReason;
+      // 仅当响应本身没有任何图片 part 且因安全策略结束时才归为 safety_blocked；
+      // 思考图 / 非白名单 MIME 被全部过滤时统一按 no_image 处理。
       const isSafetyBlock =
-        typeof finishReason === 'string' && finishReason.toUpperCase().includes('SAFETY');
+        filteredImageParts === 0 &&
+        typeof finishReason === 'string' &&
+        finishReason.toUpperCase().includes('SAFETY');
 
       console.error('[Gemini] No image data in response', {
         model,
         durationMs: Date.now() - startedAt,
         hasInputImage: !!request.inputImage,
+        thinkingLevel: thinking.thinkingLevel ?? null,
+        filteredImageParts,
         finishReason: finishReason ?? null,
       });
       return {
@@ -264,7 +389,10 @@ export async function generateImage(request: ImageGenerationRequest): Promise<Im
       model,
       durationMs: Date.now() - startedAt,
       hasInputImage: !!request.inputImage,
+      thinkingLevel: thinking.thinkingLevel ?? null,
       mimeType,
+      // 解码后图片字节数（估算），用于观察 4.5 MB 响应体水位；不记录 Base64 本身。
+      imageBytes: Buffer.byteLength(imageData, 'base64'),
     });
 
     return {
@@ -285,8 +413,9 @@ export async function generateImage(request: ImageGenerationRequest): Promise<Im
       model,
       durationMs: Date.now() - startedAt,
       hasInputImage: !!request.inputImage,
+      thinkingLevel: thinking.thinkingLevel ?? null,
       errorReason,
-      error: message,
+      error: sanitizeLogMessage(error),
     });
 
     return {
@@ -310,11 +439,13 @@ export function getModelInfo() {
       'Multi-image Fusion',
       'Character Consistency',
       'Natural Language Editing',
+      'Controllable Thinking Level',
+      'Enhanced Character Consistency',
     ],
     pricing: {
       perImage: 0.0336, // USD（1K 输出）
       perMillionTokens: 30.0, // USD
-      tokensPerImage: 1290,
+      tokensPerImage: 1120, // 1K 输出：0.0336 = 1120 / 1_000_000 * 30
     },
   };
 }
