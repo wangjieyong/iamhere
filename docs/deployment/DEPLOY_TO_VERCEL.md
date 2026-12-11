@@ -24,11 +24,11 @@ git push origin main
 
 2. **导入项目**
    - 点击 "New Project"
-   - 选择你的 Git 仓库 `iamhere`
+   - 选择你的 Git 仓库 `snapthere`（仓库改名过渡期内可能仍为 `iamhere`）
    - 点击 "Import"
 
 3. **配置项目设置**
-   - Project Name: `iamhere`
+   - Project Name: `snapthere`（若沿用历史项目 `iamhere`，详见 `DOMAIN_MIGRATION_GUIDE.md` 外部平台收敛章节）
    - Framework Preset: Next.js (自动检测)
    - Root Directory: `./` (默认)
    - Build Command: `npm run build` (默认)
@@ -188,7 +188,7 @@ DATABASE_URL="your-production-database-url" npx prisma migrate deploy
 
 ## 🎉 完成！
 
-恭喜！你的 SnapHere 应用现在已经部署到生产环境。你可以：
+恭喜！你的 SnapThere 应用现在已经部署到生产环境。你可以：
 
 1. 分享你的应用链接
 2. 监控应用性能和使用情况

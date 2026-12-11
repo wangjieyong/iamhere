@@ -61,26 +61,70 @@ describe('EmailService', () => {
     expect(result.error).toContain('RESEND_API_KEY')
   })
 
-  it('should not crash when building a magic link email without RESEND_API_KEY', async () => {
+  it('should not crash when building a magic link email without RESEND_API_KEY and renders SnapThere branding in zh and en', async () => {
     const { emailService } = await import('@/lib/email')
+    const legacyBrand = ['Snap', 'Here'].join('')
 
-    const html = emailService.generateMagicLinkEmail({
-      url: 'https://example.com/api/auth/callback/email?token=test',
+    const zhHtml = emailService.generateMagicLinkEmail({
+      url: 'https://snapthere.app/api/auth/callback/email?token=test',
       email: 'user@example.com',
       locale: 'zh',
     })
 
-    expect(html).toContain('登录到 SnapHere')
+    expect(zhHtml).toContain('📸 SnapThere')
+    expect(zhHtml).toContain('登录到 SnapThere')
+    expect(zhHtml).toContain('您的 SnapThere 账户')
+    expect(zhHtml).toContain('此邮件由 SnapThere 自动发送')
+    expect(zhHtml).not.toContain(legacyBrand)
+
+    const enHtml = emailService.generateMagicLinkEmail({
+      url: 'https://snapthere.app/api/auth/callback/email?token=test',
+      email: 'user@example.com',
+      locale: 'en',
+    })
+
+    expect(enHtml).toContain('📸 SnapThere')
+    expect(enHtml).toContain('Sign in to SnapThere')
+    expect(enHtml).toContain('your SnapThere account')
+    expect(enHtml).toContain('sent automatically by SnapThere')
+    expect(enHtml).not.toContain(legacyBrand)
   })
 
-  describe('dynamic EMAIL_FROM resolution', () => {
+  it('sends localized SnapThere subjects for magic link emails', async () => {
+    process.env.RESEND_API_KEY = 'test-api-key'
+    const { emailService } = await import('@/lib/email')
+    const legacyBrand = ['Snap', 'Here'].join('')
+
+    await emailService.sendMagicLinkEmail({
+      to: 'user@example.com',
+      url: 'https://snapthere.app/api/auth/callback/email?token=zh',
+      locale: 'zh',
+    })
+    expect(sendCapture.send).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        from: 'SnapThere <noreply@snapthere.app>',
+        subject: '登录到 SnapThere - 魔法链接',
+      })
+    )
+
+    await emailService.sendMagicLinkEmail({
+      to: 'user@example.com',
+      url: 'https://snapthere.app/api/auth/callback/email?token=en',
+      locale: 'en',
+    })
+    const lastPayload = sendCapture.send?.mock.calls.at(-1)?.[0]
+    expect(lastPayload.subject).toBe('Sign in to SnapThere - Magic Link')
+    expect(lastPayload.html).not.toContain(legacyBrand)
+  })
+
+  describe('dynamic EMAIL_FROM resolution and display name formatting', () => {
     const baseOptions = {
       to: 'user@example.com',
       subject: 'Test',
       html: '<p>Test</p>',
     }
 
-    it('should read EMAIL_FROM at send time so runtime changes take effect', async () => {
+    it('should read EMAIL_FROM at send time and attach the SnapThere display name', async () => {
       process.env.RESEND_API_KEY = 'test-api-key'
       const { emailService } = await import('@/lib/email')
 
@@ -89,7 +133,7 @@ describe('EmailService', () => {
       expect(first.success).toBe(true)
       expect(sendCapture.send).toHaveBeenCalledTimes(1)
       expect(sendCapture.send).toHaveBeenCalledWith(
-        expect.objectContaining({ from: 'sender-a@snapthere.app' })
+        expect.objectContaining({ from: 'SnapThere <sender-a@snapthere.app>' })
       )
 
       // 同一个单例，运行时修改 EMAIL_FROM 后应立即生效
@@ -98,34 +142,50 @@ describe('EmailService', () => {
       expect(second.success).toBe(true)
       expect(sendCapture.send).toHaveBeenCalledTimes(2)
       expect(sendCapture.send).toHaveBeenLastCalledWith(
-        expect.objectContaining({ from: 'sender-b@snapthere.app' })
+        expect.objectContaining({ from: 'SnapThere <sender-b@snapthere.app>' })
       )
     })
 
-    it('should fall back to the default address when EMAIL_FROM is unset', async () => {
+    it('should fall back to the default SnapThere display address when EMAIL_FROM is unset', async () => {
       process.env.RESEND_API_KEY = 'test-api-key'
       const { emailService } = await import('@/lib/email')
 
       const result = await emailService.sendEmail({ ...baseOptions })
       expect(result.success).toBe(true)
       expect(sendCapture.send).toHaveBeenCalledWith(
-        expect.objectContaining({ from: 'noreply@snapthere.app' })
+        expect.objectContaining({ from: 'SnapThere <noreply@snapthere.app>' })
       )
     })
 
-    it('should let an explicit options.from take precedence over EMAIL_FROM', async () => {
+    it('should let an explicit options.from take precedence and preserve existing display names without double wrapping', async () => {
       process.env.RESEND_API_KEY = 'test-api-key'
       process.env.EMAIL_FROM = 'sender-a@snapthere.app'
-      const { emailService } = await import('@/lib/email')
+      const { emailService, formatEmailFrom } = await import('@/lib/email')
 
-      const result = await emailService.sendEmail({
+      const bareExplicit = await emailService.sendEmail({
         ...baseOptions,
         from: 'explicit@snapthere.app',
       })
-      expect(result.success).toBe(true)
-      expect(sendCapture.send).toHaveBeenCalledWith(
-        expect.objectContaining({ from: 'explicit@snapthere.app' })
+      expect(bareExplicit.success).toBe(true)
+      expect(sendCapture.send).toHaveBeenLastCalledWith(
+        expect.objectContaining({ from: 'SnapThere <explicit@snapthere.app>' })
       )
+
+      const namedExplicit = await emailService.sendEmail({
+        ...baseOptions,
+        from: 'SnapThere Support <support@snapthere.app>',
+      })
+      expect(namedExplicit.success).toBe(true)
+      expect(sendCapture.send).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          from: 'SnapThere Support <support@snapthere.app>',
+        })
+      )
+
+      expect(formatEmailFrom('<noreply@snapthere.app>')).toBe(
+        'SnapThere <noreply@snapthere.app>'
+      )
+      expect(formatEmailFrom('   ')).toBe('SnapThere <noreply@snapthere.app>')
     })
   })
 })

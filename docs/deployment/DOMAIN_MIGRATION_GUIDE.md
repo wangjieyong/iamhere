@@ -1,6 +1,6 @@
 # 域名运维与迁移指南（当前域名：`snapthere.app`）
 
-> 本文是 iamhere 访问域名切换与日常运维的唯一权威手册。
+> 本文是 SnapThere（`https://snapthere.app`）访问域名切换、外部平台品牌收敛与日常运维的唯一权威手册。
 > 适用范围：生产域名 `snapthere.app`（apex）与 `www.snapthere.app` 的 DNS、HTTPS、
 > 部署平台绑定、环境变量、OAuth/邮件等外部控制台配置，以及验证与回滚。
 >
@@ -40,7 +40,7 @@
 |---|---|---|---|
 | `NEXTAUTH_URL` | `https://snapthere.app` | 该 Preview 的独立 URL | 无尾斜杠、无 `www`、必须 `https` |
 | `NEXT_PUBLIC_BASE_URL` | `https://snapthere.app` | 该 Preview 的独立 URL | **构建期内联**；`metadataBase` 与 OG 绝对 URL 使用 |
-| `EMAIL_FROM` | `noreply@snapthere.app` | 可空或测试地址 | 必须与 Resend 已验证发件域一致（P1） |
+| `EMAIL_FROM` | `noreply@snapthere.app` 或 `SnapThere <noreply@snapthere.app>` | 可空或测试地址 | 必须与 Resend 已验证发件域一致（P1）；裸邮箱发送时会自动补齐 `SnapThere` 显示名 |
 | `NEXTAUTH_SECRET` | 保持现有强随机值 | 独立值 | 只记录“已设置”，不写入文档/工单 |
 | `DATABASE_URL`、OAuth、Mapbox、Gemini 等 | 保持现有值 | 独立/测试值 | 本次不更换账号主体 |
 
@@ -182,10 +182,11 @@ curl -sSI -X OPTIONS 'https://snapthere.app/api/health' \
 
 ### L3 域名/DNS/TLS 兜底（新域本身不可用，RTO ≤60 min）
 
-1. 确认 Vercel 默认域名（如 `<project>.vercel.app`）仍可访问；否则绑定临时 `*.vercel.app` 域名。
-2. 将 `NEXTAUTH_URL` / `NEXT_PUBLIC_BASE_URL` 临时指向该域名并重新构建部署。
-3. 同步更新 Google/Twitter 回调；邮件可暂缓。
-4. 公告临时地址；新域修复后切回。
+1. **前置解除重定向（关键）**：若此前已在 Vercel Domains 将 `iamhere.vercel.app`（或改名后的 `snapthere.vercel.app`）配置为 308/301 重定向至 `https://snapthere.app`，必须先在 Vercel `Project Settings → Domains` 中临时取消该重定向，否则回滚流量会再次跳回故障主域形成死循环。
+2. 确认 Vercel 默认域名（如 `<project>.vercel.app`）仍可访问；否则绑定临时 `*.vercel.app` 域名。
+3. 将 `NEXTAUTH_URL` / `NEXT_PUBLIC_BASE_URL` 临时指向该域名并重新构建部署。
+4. 同步更新 Google/Twitter 回调；邮件可暂缓。
+5. 公告临时地址；主域修复后切回并恢复 `*.vercel.app` 重定向策略。
 
 ### L4 放弃新域（极端，需产品/运维负责人决策）
 
@@ -201,3 +202,44 @@ curl -sSI -X OPTIONS 'https://snapthere.app/api/health' \
 - 第 7 天复盘：工作树与外部控制台是否仍有旧域名引用；是否达到退出观察条件。
 - 发布说明必须包含：新地址、旧域名状态（已过期/不续费/不 301）、登录影响（host-only
   Cookie 导致需重新登录）、未完成项（如 Resend P1）、回滚窗口与联系人、观察期。
+
+## 11. 外部平台品牌收敛操作清单（GitHub / Vercel / LoopForge）
+
+> 以下操作涉及外部 SaaS 控制台权限，需由仓库管理员与运维人员按以下 4 个阶段人工执行，严禁跳过时序红线。
+
+### 阶段一：GitHub About 信息更新（低风险，可随时执行）
+
+在 GitHub 仓库主页右侧 `About` 设置中更新：
+- **Website / Homepage**：由 `https://iamhere.vercel.app` 更新为 `https://snapthere.app`
+- **Description**：`SnapThere — AI real-location travel photography. One selfie, photographed anywhere on Earth.`
+
+### 阶段二：Vercel 域名收敛与项目重命名（建议在品牌统一代码上线后执行）
+
+1. **`iamhere.vercel.app` 入口收敛**：
+   - 应用代码已在 `next.config.ts` 中为所有 `*.vercel.app` 主机返回 `X-Robots-Tag: noindex, nofollow`，并在首页输出 `canonical: https://snapthere.app`，彻底阻断搜索引擎重复收录；
+   - 在 Vercel `Project Settings → Domains` 中，将 `iamhere.vercel.app` 配置为 **308/301 重定向至 `https://snapthere.app`**；
+   - 若未来触发第 9 节 L3 应急回滚，务必先解除此重定向再切回 `*.vercel.app`。
+2. **Vercel 项目重命名（`iamhere` → `snapthere`，可选）**：
+   - 重命名仅改变控制台显示名与默认子域（变为 `snapthere.vercel.app`），不影响已绑定的自定义主域 `snapthere.app`、生产环境变量与历史 Deployment；
+   - 若执行重命名，需将新默认子域 `snapthere.vercel.app` 同步按相同规则设为 308/301 重定向至 `https://snapthere.app`。
+
+### 阶段三：GitHub 仓库重命名（`wangjieyong/iamhere` → `wangjieyong/snapthere`）
+
+> **时序红线**：必须在所有在途 PR 与自动化流水线任务合入并结束后再执行改名，避免冻结了 `cloneUrl` 的任务推送或合并失败。
+
+改名前后五项必查清单：
+1. **Vercel Git 绑定**：进入 Vercel `Settings → Git` 确认 Connected Git Repository 已跟随至 `wangjieyong/snapthere`，并触发一次 Preview 构建验证 Webhook 正常。
+2. **LoopForge 仓库配置**：同步更新平台 `repositories` 中的 `cloneUrl`（`https://github.com/wangjieyong/snapthere.git`）与 `webUrl`（`https://github.com/wangjieyong/snapthere`）。
+3. **GitHub 分支保护与 CI 检查**：确认 `main` 分支保护规则、Required Status Checks（`Type, Test, Deploy-Guard & Build`）及 Actions 权限未丢失。
+4. **第三方 OAuth / 发件域 / Mapbox 核验**：Google Cloud Console、Twitter Developer Portal、Mapbox URL 限制与 Resend 发件域均绑定 `https://snapthere.app`，与 GitHub 仓库名解耦，无需重置密钥。
+5. **本地开发机远端更新**：执行 `git remote set-url origin https://github.com/wangjieyong/snapthere.git`。
+
+### 阶段四：内部研发平台（LoopForge）显示名对齐（可选，低风险）
+
+- 仅将项目**显示名称（Display Name）**从历史旧称调整为 `SnapThere`；
+- **严禁修改内部 `projectId`**，确保历史需求单据、流水线记录与审计日志关联不断裂。
+
+### 生产不可变红线提醒
+
+- 严禁重命名生产数据库实例、数据库名（`DATABASE_URL`）或变更既有表结构；
+- 严禁修改客户端既有 `localStorage` 持久化键（最近使用地点），避免老用户丢失本地偏好。

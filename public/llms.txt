@@ -1,0 +1,17 @@
+# SnapThere
+
+> AI real-location travel photography at https://snapthere.app — upload one selfie, drop a pin anywhere on Earth, and get a photorealistic travel portrait matched to real-world geography and lighting.
+
+## Core Capabilities
+
+- Single-selfie travel photography grounded in real global map coordinates
+- Natural environment, perspective, and ambient light blending
+- Bilingual English and Simplified Chinese experience
+- Original uploaded selfies are processed in memory and not retained persistently
+
+## Public Pages
+
+- [Home](https://snapthere.app/): Product overview, interactive destination showcase, and entry to creation
+- [Terms of Service](https://snapthere.app/terms): Usage terms and service rules
+- [Privacy Policy](https://snapthere.app/privacy): Data handling and privacy commitments
+- [Contact](https://snapthere.app/contact): Support and contact channels

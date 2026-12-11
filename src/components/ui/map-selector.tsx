@@ -39,7 +39,7 @@ interface MapSelectorProps {
 }
 
 // ---------- 最近使用地点（localStorage） ----------
-
+// 历史持久化兼容键：老用户浏览器已按此键名存储最近使用地点，严禁改名以免丢失历史记录。
 const RECENT_LOCATIONS_KEY = 'iamhere.recentLocations.v1'
 const RECENT_LOCATIONS_LIMIT = MAP_CONFIG.RECENT_LOCATIONS_LIMIT
 

@@ -1,7 +1,7 @@
-# 部署指南
+# SnapThere 部署指南
 
 ## 概述
-本项目是一个基于Next.js的全栈应用，支持Google和Twitter OAuth登录，以及邮箱魔法链接登录。
+SnapThere（生产主域：`https://snapthere.app`）是一个基于 Next.js 的全栈 AI 实景旅拍应用，支持 Google 和可选 Twitter OAuth 登录，以及邮箱魔法链接登录。
 
 ## 部署平台
 推荐使用Vercel进行部署，详细步骤请参考 `docs/deployment/DEPLOY_TO_VERCEL.md`。
@@ -28,7 +28,7 @@
 
 ### 可选变量（邮箱魔法链接登录）
 - `RESEND_API_KEY` - Resend邮件服务API密钥
-- `EMAIL_FROM` - 发件人邮箱地址
+- `EMAIL_FROM` - 发件人邮箱地址（支持裸邮箱如 `noreply@snapthere.app`，运行时自动补齐 `SnapThere` 发件人显示名；也支持显式格式 `SnapThere <noreply@snapthere.app>`）
 
 > 未配置邮件服务时，应用仍可正常构建和启动，邮箱魔法链接登录不可用，Google/Twitter 登录不受影响。
 
@@ -80,9 +80,9 @@ node scripts/pre-deploy-check.js
 npx prisma migrate deploy
 ```
 
-## 域名运维
-当前访问域名为 `snapthere.app`。DNS、HTTPS、环境变量、OAuth、验证与回滚步骤请参考
-`docs/deployment/DOMAIN_MIGRATION_GUIDE.md`（域名运维与迁移指南）。
+## 域名运维与外部平台品牌收敛
+当前对外唯一生产域名为 `https://snapthere.app`。DNS、HTTPS、环境变量、OAuth、验证、回滚以及 GitHub / Vercel / 研发平台外部资产收敛清单请参考
+`docs/deployment/DOMAIN_MIGRATION_GUIDE.md`（域名运维与品牌收敛指南）。
 
 ## 相关文档
 - [Vercel部署详细步骤](docs/deployment/DEPLOY_TO_VERCEL.md)

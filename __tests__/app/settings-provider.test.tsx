@@ -89,5 +89,6 @@ describe('SettingsPage provider badge', () => {
     render(<SettingsPage />)
 
     expect(await screen.findByText('Email Account')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'SnapThere' })).toHaveAttribute('href', '/')
   })
 })

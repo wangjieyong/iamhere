@@ -310,7 +310,14 @@ function CreatePageContent() {
               <span className="text-sm">{t('create.backToHome')}</span>
             </Link>
             <div className="flex items-center space-x-2">
-              <Camera className="h-6 w-6 text-primary" />
+              <Link
+                href="/"
+                className="flex items-center space-x-2 hover:opacity-80 transition-opacity"
+              >
+                <Camera className="h-6 w-6 text-primary" aria-hidden="true" />
+                <span className="font-semibold text-lg">SnapThere</span>
+              </Link>
+              <span className="text-muted-foreground" aria-hidden="true">·</span>
               <span className="font-semibold text-lg">{t('create.workshop')}</span>
             </div>
           </div>

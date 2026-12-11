@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useSession, signOut } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { User, Globe, LogOut, Camera, Download, Trash2, Settings as SettingsIcon } from 'lucide-react';
 import { useConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -202,6 +203,13 @@ export default function SettingsPage() {
               <h1 className="text-xl font-semibold">{t('settings.title')}</h1>
             </div>
           </div>
+          <Link
+            href="/"
+            className="flex items-center space-x-2 font-semibold text-base hover:opacity-80 transition-opacity"
+          >
+            <Camera className="h-5 w-5 text-primary" aria-hidden="true" />
+            <span>SnapThere</span>
+          </Link>
         </div>
       </header>
 
