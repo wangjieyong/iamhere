@@ -74,6 +74,8 @@ describe('GalleryPage (/gallery)', () => {
     // Skeleton is shown while header remains mounted
     expect(screen.getByTestId('gallery-skeleton')).toBeInTheDocument()
     expect(screen.getByText('My Gallery')).toBeInTheDocument()
+    const brandLink = screen.getByRole('link', { name: 'SnapThere' })
+    expect(brandLink).toHaveAttribute('href', '/')
     expect(mockFetch).toHaveBeenCalledWith('/api/gallery?page=1&limit=12')
 
     resolvePage1(
@@ -335,7 +337,7 @@ describe('GalleryPage (/gallery)', () => {
 
     await waitFor(() => {
       expect(mockFetch).toHaveBeenLastCalledWith('/api/gallery/img-99/image')
-      expect(downloadedFilename).toBe('snaphere-img-99.png')
+      expect(downloadedFilename).toBe('snapthere-img-99.png')
     })
 
     anchorClickSpy.mockRestore()

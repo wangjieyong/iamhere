@@ -9,7 +9,7 @@ jest.mock('@/components/ui/language-switcher', () => ({
   LanguageSwitcher: () => <span>Language</span>,
 }));
 
-import AuthError from '@/app/auth/error/page';
+import AuthError, { metadata } from '@/app/auth/error/page';
 import { getServerLocale } from '@/lib/locale-server';
 
 const mockGetServerLocale = getServerLocale as jest.MockedFunction<typeof getServerLocale>;
@@ -30,6 +30,9 @@ describe('/auth/error', () => {
   it('renders English copy by default', async () => {
     const html = await renderErrorPage('AccessDenied', 'en');
 
+    expect(metadata.title).toBe('Sign-in error · SnapThere');
+    expect(html).toContain('SnapThere');
+    expect(html).toContain('href="/"');
     expect(html).toContain('Sign-in failed');
     expect(html).toContain('Access denied');
     expect(html).toContain('Error code');

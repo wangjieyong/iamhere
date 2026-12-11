@@ -187,7 +187,7 @@ function resolveImageSize(): { imageSize?: string; error?: string } {
 // 构建优化的提示词。
 //
 // 设计目标：逼真的旅行照片。指令按优先级分层且保持简短：
-// - 人物保真（脸部/身材/服装）是 SnapHere 的核心指标，放在最高优先级；
+// - 人物保真（脸部/身材/服装）是 SnapThere 的核心指标，放在最高优先级；
 // - 场景真实（透视/比例/物理一致的光影）次之；
 // - 相机语言（机身/焦段/光圈/调色）给照片质感；
 // - 刻意避免 "vibrant colors"、"high quality" 等泛化形容词——它们会推高

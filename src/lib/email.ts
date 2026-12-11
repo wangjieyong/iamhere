@@ -18,6 +18,19 @@ function getResendClient(): Resend | null {
   return resend;
 }
 
+export const EMAIL_BRAND_NAME = 'SnapThere';
+export const DEFAULT_EMAIL_FROM = 'noreply@snapthere.app';
+
+export function formatEmailFrom(rawFrom?: string): string {
+  const candidate = (rawFrom ?? '').trim() || DEFAULT_EMAIL_FROM;
+  if (/<[^<>]+>/.test(candidate)) {
+    return candidate.startsWith('<')
+      ? `${EMAIL_BRAND_NAME} ${candidate}`
+      : candidate;
+  }
+  return `${EMAIL_BRAND_NAME} <${candidate}>`;
+}
+
 export interface EmailOptions {
   to: string;
   subject: string;
@@ -52,7 +65,7 @@ export class EmailService {
         return { success: false, error: message };
       }
 
-      const from = options.from || process.env.EMAIL_FROM || 'noreply@snapthere.app';
+      const from = formatEmailFrom(options.from || process.env.EMAIL_FROM);
 
       const { data, error } = await client.emails.send({
         from,
@@ -89,22 +102,22 @@ export class EmailService {
     
     // 根据语言选择文本
     const texts = locale === 'zh' ? {
-      title: '登录到 SnapHere',
+      title: '登录到 SnapThere',
       greeting: '您好！',
-      instruction: '点击下面的按钮登录到您的 SnapHere 账户：',
-      buttonText: '登录到 SnapHere',
+      instruction: '点击下面的按钮登录到您的 SnapThere 账户：',
+      buttonText: '登录到 SnapThere',
       alternative: '如果按钮无法点击，请复制以下链接到浏览器中打开：',
       security: '如果您没有请求此邮件，请忽略它。',
-      footer: '此邮件由 SnapHere 自动发送，请勿回复。',
+      footer: '此邮件由 SnapThere 自动发送，请勿回复。',
       expires: '此链接将在 24 小时后过期。'
     } : {
-      title: 'Sign in to SnapHere',
+      title: 'Sign in to SnapThere',
       greeting: 'Hello!',
-      instruction: 'Click the button below to sign in to your SnapHere account:',
-      buttonText: 'Sign in to SnapHere',
+      instruction: 'Click the button below to sign in to your SnapThere account:',
+      buttonText: 'Sign in to SnapThere',
       alternative: 'If the button doesn\'t work, copy and paste the following link into your browser:',
       security: 'If you didn\'t request this email, you can safely ignore it.',
-      footer: 'This email was sent automatically by SnapHere. Please do not reply.',
+      footer: 'This email was sent automatically by SnapThere. Please do not reply.',
       expires: 'This link will expire in 24 hours.'
     };
 
@@ -198,7 +211,7 @@ export class EmailService {
 <body>
     <div class="container">
         <div class="header">
-            <div class="logo">📸 SnapHere</div>
+            <div class="logo">📸 SnapThere</div>
             <h1 class="title">${texts.title}</h1>
         </div>
         
@@ -242,8 +255,8 @@ export class EmailService {
     const { to, url, locale = 'en' } = params;
     
     const subject = locale === 'zh' 
-      ? '登录到 SnapHere - 魔法链接' 
-      : 'Sign in to SnapHere - Magic Link';
+      ? '登录到 SnapThere - 魔法链接' 
+      : 'Sign in to SnapThere - Magic Link';
     
     const html = this.generateMagicLinkEmail({
       url,

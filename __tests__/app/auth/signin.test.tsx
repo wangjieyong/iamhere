@@ -70,6 +70,7 @@ describe('SignIn Page (/auth/signin)', () => {
     it('hides Twitter button by default and keeps Google and Email sign-in visible', async () => {
       render(<SignIn />)
 
+      expect(screen.getByRole('link', { name: 'SnapThere' })).toHaveAttribute('href', '/')
       expect(
         await screen.findByRole('button', { name: /Sign in with Google/i })
       ).toBeInTheDocument()

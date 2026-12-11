@@ -10,7 +10,7 @@ jest.mock('@/components/ui/language-switcher', () => ({
 
 import fs from 'fs';
 import path from 'path';
-import Home from '@/app/page';
+import Home, { generateMetadata } from '@/app/page';
 
 // 英文模式下允许出现的唯一中文字符：无（语言切换器已 mock，业务文案不得残留中文）
 const CJK_PATTERN = /[\u3400-\u9fff]/;
@@ -98,6 +98,27 @@ describe('Home server rendering', () => {
   it('contains no Chinese characters in English mode', () => {
     // 去掉图片 URL 编码后检查可见文本
     expect(CJK_PATTERN.test(html)).toBe(false);
+  });
+
+  it('exports explicit homepage canonical metadata pointing to snapthere.app and respects NEXT_PUBLIC_BASE_URL', () => {
+    const prevBaseUrl = process.env.NEXT_PUBLIC_BASE_URL;
+    try {
+      delete process.env.NEXT_PUBLIC_BASE_URL;
+      expect(generateMetadata()).toEqual({
+        alternates: { canonical: 'https://snapthere.app' },
+      });
+
+      process.env.NEXT_PUBLIC_BASE_URL = 'https://preview.snapthere.app/';
+      expect(generateMetadata()).toEqual({
+        alternates: { canonical: 'https://preview.snapthere.app' },
+      });
+    } finally {
+      if (prevBaseUrl === undefined) {
+        delete process.env.NEXT_PUBLIC_BASE_URL;
+      } else {
+        process.env.NEXT_PUBLIC_BASE_URL = prevBaseUrl;
+      }
+    }
   });
 
   it('never imports mapbox-gl in homepage source files', () => {

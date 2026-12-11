@@ -140,9 +140,17 @@ function SignInContent() {
         {/* Header */}
         <div className="text-center">
           <div className="flex justify-center mb-4">
-            <div className="bg-blue-600 p-3 rounded-full">
-              <Camera className="w-8 h-8 text-white" />
-            </div>
+            <Link
+              href="/"
+              className="inline-flex items-center space-x-2.5 group"
+            >
+              <span className="bg-blue-600 p-2.5 rounded-full group-hover:bg-blue-700 transition-colors">
+                <Camera className="w-6 h-6 text-white" aria-hidden="true" />
+              </span>
+              <span className="text-2xl font-bold tracking-tight text-gray-900">
+                SnapThere
+              </span>
+            </Link>
           </div>
           <h2 className="text-3xl font-bold text-gray-900">{t('auth.welcomeBack')}</h2>
           <p className="mt-2 text-sm text-gray-600">

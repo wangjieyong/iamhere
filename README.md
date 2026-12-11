@@ -1,6 +1,6 @@
-# SnapHere - AI驱动的地点图片生成应用
+# SnapThere - AI 实景旅拍应用
 
-SnapHere 是一个创新的Web应用，让用户通过AI技术生成与特定地理位置相关的个性化图片。用户可以上传照片、选择地点，然后由AI生成融合了个人形象和地理位置特色的独特图片。
+SnapThere（官网：[https://snapthere.app](https://snapthere.app)）是一款基于 AI 的实景旅行摄影 Web 应用。上传一张自拍并选择全球任意坐标，即可生成人物保真、光影与透视自然融合的旅行大片。
 
 ## 🌟 核心功能
 
@@ -24,7 +24,7 @@ SnapHere 是一个创新的Web应用，让用户通过AI技术生成与特定地
 1. **克隆项目**
 ```bash
 git clone <repository-url>
-cd iamhere
+cd snapthere # 仓库改名过渡期内目录名可能仍为 iamhere
 ```
 
 2. **安装依赖**
@@ -88,7 +88,7 @@ npm run dev
 
 1. **连接GitHub仓库**
    - 在Vercel控制台导入GitHub项目
-   - 选择 `iamhere` 仓库
+   - 选择 `snapthere` 仓库（仓库改名过渡期内可能显示为 `iamhere`）
 
 2. **配置环境变量**
    - 在Vercel项目设置中添加所有环境变量

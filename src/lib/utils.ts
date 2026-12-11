@@ -68,7 +68,7 @@ export function buildDownloadFilename(
   const extension =
     mimeType === undefined ? 'jpg' : getExtensionFromContentType(mimeType)
 
-  return `snaphere-${safeBase || 'travel'}-${timestamp}.${extension}`
+  return `snapthere-${safeBase || 'travel'}-${timestamp}.${extension}`
 }
 
 /**

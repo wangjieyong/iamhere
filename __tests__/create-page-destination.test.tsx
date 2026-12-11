@@ -101,6 +101,7 @@ describe('CreatePage destination deep link (/create?dest=<id>)', () => {
         'Paris|Seine River Bank, Paris, France'
       )
     })
+    expect(screen.getByRole('link', { name: 'SnapThere' })).toHaveAttribute('href', '/')
     // 预填后生成按钮只缺图片
     expect(screen.getByRole('button', { name: /start generation/i })).toBeDisabled()
   })

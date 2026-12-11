@@ -11,12 +11,12 @@ describe('buildDownloadFilename', () => {
   it('uses the location name and cleans reserved filename characters', () => {
     expect(
       buildDownloadFilename({ name: 'Paris / Eiffel: Tower' }, timestamp)
-    ).toBe('snaphere-Paris-Eiffel-Tower-1700000000000.jpg')
+    ).toBe('snapthere-Paris-Eiffel-Tower-1700000000000.jpg')
   })
 
   it('falls back to the address when name is missing', () => {
     expect(buildDownloadFilename({ address: 'Kyoto' }, timestamp)).toBe(
-      'snaphere-Kyoto-1700000000000.jpg'
+      'snapthere-Kyoto-1700000000000.jpg'
     )
   })
 
@@ -28,16 +28,16 @@ describe('buildDownloadFilename', () => {
     ['IMAGE/PNG', 'png'],
   ])('derives the extension from mimeType %p', (mimeType, extension) => {
     expect(buildDownloadFilename({ name: 'Paris' }, timestamp, mimeType)).toBe(
-      `snaphere-Paris-${timestamp}.${extension}`
+      `snapthere-Paris-${timestamp}.${extension}`
     )
   })
 
   it('keeps the legacy .jpg extension when mimeType is omitted', () => {
     expect(buildDownloadFilename({ name: 'Paris' }, timestamp, undefined)).toBe(
-      'snaphere-Paris-1700000000000.jpg'
+      'snapthere-Paris-1700000000000.jpg'
     )
     expect(buildDownloadFilename({ name: 'Paris' }, timestamp)).toBe(
-      'snaphere-Paris-1700000000000.jpg'
+      'snapthere-Paris-1700000000000.jpg'
     )
   })
 
@@ -45,7 +45,7 @@ describe('buildDownloadFilename', () => {
     'falls back to travel for empty location %p',
     (location) => {
       expect(buildDownloadFilename(location, timestamp)).toBe(
-        'snaphere-travel-1700000000000.jpg'
+        'snapthere-travel-1700000000000.jpg'
       )
     }
   )
@@ -58,10 +58,10 @@ describe('buildDownloadFilename', () => {
 
     expect(filename).not.toContain('undefined')
     expect(filename).not.toMatch(/[\\/:*?"<>|\u0000-\u001f\u007f]/)
-    expect(filename.startsWith('snaphere-')).toBe(true)
+    expect(filename.startsWith('snapthere-')).toBe(true)
     expect(filename.endsWith('-1700000000000.jpg')).toBe(true)
 
-    const base = filename.slice('snaphere-'.length, -'-1700000000000.jpg'.length)
+    const base = filename.slice('snapthere-'.length, -'-1700000000000.jpg'.length)
     expect(base.length).toBeLessThanOrEqual(60)
     expect(base.length).toBeGreaterThan(0)
   })

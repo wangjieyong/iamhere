@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { cookies } from 'next/headers';
+import { Camera } from 'lucide-react';
 import { getPublicImage } from '@/lib/gallery';
 import { t, type Locale } from '@/lib/i18n';
 
@@ -30,12 +31,12 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
   if (!image) {
     return {
-      title: t('gallery.imageNotFound', locale),
+      title: `${t('gallery.imageNotFound', locale)} · SnapThere`,
       robots: { index: false, follow: false },
     };
   }
 
-  const title = `${t('gallery.shareTitle', locale)} · ${image.location}`;
+  const title = `${t('gallery.shareTitle', locale)} · ${image.location} · SnapThere`;
   const description = t('gallery.aiTravelAt', locale).replace('{location}', image.location);
   const imageUrl = ogImageFor(image.imageUrl);
 
@@ -50,6 +51,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     openGraph: {
       title,
       description,
+      siteName: 'SnapThere',
       type: 'article',
       images: [{ url: imageUrl }],
     },
@@ -72,7 +74,14 @@ export default async function PublicGalleryPage({ params }: PageProps) {
   return (
     <main className="min-h-screen bg-background">
       <header className="border-b border-border">
-        <div className="container mx-auto px-4 h-16 flex items-center">
+        <div className="container mx-auto px-4 h-16 flex items-center justify-between">
+          <Link
+            href="/"
+            className="flex items-center space-x-2 font-semibold text-base hover:opacity-80 transition-opacity"
+          >
+            <Camera className="h-5 w-5 text-primary" aria-hidden="true" />
+            <span>SnapThere</span>
+          </Link>
           <Link href="/" className="text-sm hover:text-primary">
             ← {t('gallery.backToHome', locale)}
           </Link>
