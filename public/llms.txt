@@ -1,17 +1,43 @@
 # SnapThere
 
-> AI real-location travel photography at https://snapthere.app — upload one selfie, drop a pin anywhere on Earth, and get a photorealistic travel portrait matched to real-world geography and lighting.
+> AI travel portrait generation at https://snapthere.app — upload one selfie, pick real-world coordinates on a global map, and generate a photorealistic AI travel portrait matched to the destination's geography and lighting.
 
-## Core Capabilities
+### Core Capabilities
 
-- Single-selfie travel photography grounded in real global map coordinates
-- Natural environment, perspective, and ambient light blending
-- Bilingual English and Simplified Chinese experience
-- Original uploaded selfies are processed in memory and not retained persistently
+- AI-generated travel portraits combining a single uploaded selfie with real global map coordinates
+- Environment, perspective, and natural ambient lighting integration powered by Google Gemini image generation and Mapbox global maps and geocoding
+- Bilingual English and Simplified Chinese web interface
+- Personal gallery management with optional single-image link sharing
+
+### How It Works
+
+1. Sign in with a supported OAuth provider and upload a clear front-facing or half-body selfie (JPEG, PNG, or WebP, up to 4 MB).
+2. Search for a city or landmark, or drop a pin anywhere on the interactive global map to select exact latitude and longitude coordinates.
+3. Generate and view your AI travel portrait matched to the destination's scenery and lighting; generated images are saved to your personal gallery, where you can download them or share an individual image link.
+
+### Web Application & Access Boundaries
+
+- `/create` (Authentication Required): Interactive browser workspace for AI travel portrait generation. Disallowed for crawlers in `robots.txt` (`Disallow: /create`).
+- `/gallery` (Authentication Required): Personal gallery for signed-in browser sessions. Not listed in `sitemap.xml`.
+- `/gallery/{id}`: Optional single-image share page displaying the generated image and location text to anyone with the link. Marked `noindex, nofollow` for search engines, though shared links can be forwarded and are not private.
+- `/settings`, `/auth/`, and `/api/`: Account settings, sign-in flows, and internal same-origin web session endpoints. All are disallowed for crawlers in `robots.txt` and are not intended for direct calls by external agents.
+
+### Privacy & Data Handling
+
+- Original uploads: Uploaded selfies are processed in request memory and transmitted to Google Gemini to generate images. The SnapThere application does not persistently store original uploaded selfie files.
+- Generated images and account deletion: Generated portraits are linked to your account and kept until you delete an individual image or delete your account in `/settings`, which removes your generated image records, daily usage records, OAuth account records, sessions, and user record in a single database transaction (some residual backups or technical logs may remain for a limited period).
+- Compliance and eligibility: SnapThere does not sell personal data. Users must be at least 13 years old to use SnapThere. Users below the age of digital consent in their jurisdiction also need the involvement and consent of a parent or legal guardian. Users must have the right and appropriate consent to upload photos; uploading photos of other people or minors without proper consent is prohibited.
+- Contact channels: Send privacy or data deletion requests to privacy@snapthere.app, and general product or support inquiries to support@snapthere.app.
 
 ## Public Pages
 
-- [Home](https://snapthere.app/): Product overview, interactive destination showcase, and entry to creation
-- [Terms of Service](https://snapthere.app/terms): Usage terms and service rules
-- [Privacy Policy](https://snapthere.app/privacy): Data handling and privacy commitments
-- [Contact](https://snapthere.app/contact): Support and contact channels
+- [Home](https://snapthere.app/): Explore destinations, compare examples and start creating.
+- [Terms of Service](https://snapthere.app/terms): Review eligibility and acceptable use.
+- [Privacy Policy](https://snapthere.app/privacy): Learn how data is processed, retained and deleted.
+- [Contact](https://snapthere.app/contact): Reach support@snapthere.app or privacy@snapthere.app.
+
+## Agent & MCP Integration
+
+SnapThere is currently a browser-based web application for human sessions at https://snapthere.app. There is no public REST API, self-serve API key, or live Model Context Protocol (MCP) server available today, and internal `/api/` endpoints require same-origin browser sessions rather than external agent calls. Official MCP server and open API capabilities for AI agents are planned on the roadmap.
+
+- [Contact](https://snapthere.app/contact): Reach support@snapthere.app for product questions or future integration inquiries.
