@@ -91,9 +91,9 @@ function GalleryImageCard({
 
   return (
     <div className="group relative bg-card rounded-lg overflow-hidden border border-border hover:shadow-lg transition-all duration-200">
-      {/* 缩略图与单图加载过渡占位 */}
+      {/* 缩略图与单图加载过渡占位（保持方形网格槽位，完整 contain 展示不裁切不放大） */}
       <div
-        className="relative aspect-square bg-accent overflow-hidden cursor-pointer"
+        className="relative aspect-square bg-accent overflow-hidden cursor-pointer flex items-center justify-center"
         onClick={() => onSelect(image)}
       >
         {!isImageLoaded && (
@@ -113,64 +113,65 @@ function GalleryImageCard({
           onLoad={() => setIsImageLoaded(true)}
           onError={() => setIsImageLoaded(true)}
           className={cn(
-            "w-full h-full object-cover group-hover:scale-105 transition-all duration-300",
+            "w-full h-full object-contain transition-opacity duration-300",
             isImageLoaded ? "opacity-100" : "opacity-0"
           )}
         />
       </div>
 
-      {/* 卡片元信息 */}
+      {/* 卡片元信息与常显操作区（避开图片，不依赖 hover） */}
       <div className="p-4">
         <div className="flex items-start space-x-2 mb-3">
           <MapPin className="h-4 w-4 text-primary mt-0.5 flex-shrink-0" />
           <p className="text-sm font-medium truncate">{image.location}</p>
         </div>
-        <p className="text-xs text-muted-foreground">
-          {new Date(image.createdAt).toLocaleDateString()}
-        </p>
-      </div>
-
-      {/* 悬浮操作按钮 */}
-      <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity">
-        <div className="flex space-x-1">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              onDownload(image)
-            }}
-            className="p-2 bg-background/80 hover:bg-background rounded-full"
-            title={downloadTitle}
-          >
-            <Download className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              onShare(image)
-            }}
-            className="p-2 bg-background/80 hover:bg-background rounded-full"
-            title={shareTitle}
-          >
-            <Share2 className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              onDelete(image)
-            }}
-            disabled={isDeleting}
-            className="p-2 bg-background/80 hover:bg-background rounded-full text-destructive"
-            title={deleteTitle}
-          >
-            {isDeleting ? (
-              <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
-            ) : (
-              <Trash2 className="h-4 w-4" />
-            )}
-          </button>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs text-muted-foreground">
+            {new Date(image.createdAt).toLocaleDateString()}
+          </p>
+          <div className="flex items-center space-x-1 shrink-0">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onDownload(image)
+              }}
+              className="p-2 hover:bg-accent rounded-full transition-colors"
+              title={downloadTitle}
+              aria-label={downloadTitle}
+            >
+              <Download className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onShare(image)
+              }}
+              className="p-2 hover:bg-accent rounded-full transition-colors"
+              title={shareTitle}
+              aria-label={shareTitle}
+            >
+              <Share2 className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onDelete(image)
+              }}
+              disabled={isDeleting}
+              className="p-2 hover:bg-accent rounded-full text-destructive transition-colors"
+              title={deleteTitle}
+              aria-label={deleteTitle}
+            >
+              {isDeleting ? (
+                <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
+              ) : (
+                <Trash2 className="h-4 w-4" />
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -574,44 +575,49 @@ export default function GalleryPage() {
         <div
           className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4"
           onClick={() => setSelectedImage(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={t("gallery.workDetails")}
         >
           <div
-            className="max-w-4xl w-full bg-background rounded-lg overflow-hidden"
+            data-testid="gallery-detail-modal"
+            className="max-w-4xl w-full max-h-[90vh] supports-[max-height:90dvh]:max-h-[90dvh] lg:h-[90vh] lg:supports-[height:90dvh]:h-[90dvh] bg-background rounded-lg overflow-hidden flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex flex-col lg:flex-row">
+            {/* 固定可见的面板头部，确保关闭控件始终可达 */}
+            <div className="flex items-center justify-between px-4 sm:px-6 py-3 border-b border-border shrink-0">
+              <h3 className="text-lg font-semibold">
+                {t("gallery.workDetails")}
+              </h3>
+              <button
+                type="button"
+                aria-label={t("ui.close")}
+                onClick={() => setSelectedImage(null)}
+                className="p-1.5 hover:bg-accent rounded text-lg leading-none"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="flex flex-col lg:flex-row flex-1 min-h-0 overflow-y-auto lg:overflow-hidden">
               {/* 原图展示 */}
-              <div className="lg:w-2/3">
+              <div className="lg:w-2/3 lg:h-full shrink-0 lg:shrink flex items-center justify-center bg-muted/30 p-2 sm:p-4 lg:min-h-0 lg:overflow-hidden">
                 {/* eslint-disable-next-line @next/next/no-img-element -- 详情弹窗展示原图流或外链 */}
                 <img
                   src={selectedImage.imageUrl}
                   alt={`${t("gallery.aiGeneratedImage")} - ${selectedImage.location}`}
-                  className="w-full h-auto"
+                  className="w-auto h-auto max-w-full max-h-[65vh] lg:max-h-full min-w-0 min-h-0 object-contain"
                 />
               </div>
 
               {/* 详情与操作 */}
-              <div className="lg:w-1/3 p-6">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="text-lg font-semibold">
-                    {t("gallery.workDetails")}
-                  </h3>
-                  <button
-                    type="button"
-                    aria-label={t("ui.close")}
-                    onClick={() => setSelectedImage(null)}
-                    className="p-1 hover:bg-accent rounded"
-                  >
-                    ×
-                  </button>
-                </div>
-
-                <div className="space-y-4">
+              <div className="lg:w-1/3 lg:h-full shrink-0 lg:shrink p-4 sm:p-6 flex flex-col min-w-0 lg:min-h-0">
+                <div className="space-y-4 flex-1 min-w-0 lg:min-h-0 lg:overflow-y-auto">
                   <div>
                     <label className="text-sm font-medium text-muted-foreground">
                       {t("gallery.location")}
                     </label>
-                    <p className="text-sm">{selectedImage.location}</p>
+                    <p className="text-sm break-words">{selectedImage.location}</p>
                   </div>
 
                   <div>
@@ -627,31 +633,31 @@ export default function GalleryPage() {
                     <label className="text-sm font-medium text-muted-foreground">
                       {t("gallery.aiPrompt")}
                     </label>
-                    <p className="text-sm text-muted-foreground">
+                    <p className="text-sm text-muted-foreground break-words whitespace-pre-wrap">
                       {selectedImage.prompt}
                     </p>
                   </div>
+                </div>
 
-                  <div className="flex space-x-2 pt-4">
-                    <Button
-                      onClick={() => handleDownload(selectedImage)}
-                      variant="outline"
-                      size="sm"
-                      className="flex-1"
-                    >
-                      <Download className="h-4 w-4 mr-2" />
-                      {t("gallery.download")}
-                    </Button>
-                    <Button
-                      onClick={() => handleShare(selectedImage)}
-                      variant="outline"
-                      size="sm"
-                      className="flex-1"
-                    >
-                      <Share2 className="h-4 w-4 mr-2" />
-                      {t("gallery.share")}
-                    </Button>
-                  </div>
+                <div className="flex space-x-2 pt-4 mt-4 border-t border-border shrink-0">
+                  <Button
+                    onClick={() => handleDownload(selectedImage)}
+                    variant="outline"
+                    size="sm"
+                    className="flex-1"
+                  >
+                    <Download className="h-4 w-4 mr-2" />
+                    {t("gallery.download")}
+                  </Button>
+                  <Button
+                    onClick={() => handleShare(selectedImage)}
+                    variant="outline"
+                    size="sm"
+                    className="flex-1"
+                  >
+                    <Share2 className="h-4 w-4 mr-2" />
+                    {t("gallery.share")}
+                  </Button>
                 </div>
               </div>
             </div>

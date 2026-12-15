@@ -16,10 +16,12 @@ jest.mock('@google/genai', () => {
 })
 
 import {
+  ALLOWED_ASPECT_RATIOS,
   generateImage,
   getModelInfo,
   getImageModelName,
   classifyGenerationError,
+  type ImageAspectRatio,
 } from '@/lib/gemini'
 import { GoogleGenAI } from '@google/genai'
 
@@ -276,6 +278,155 @@ describe('generateImage', () => {
         expect(__mockGenerateContent).not.toHaveBeenCalled()
       }
     )
+  })
+
+  describe('aspectRatio and imageConfig merging', () => {
+    it('re-exports the shared aspect ratio whitelist', () => {
+      expect(ALLOWED_ASPECT_RATIOS).toEqual(['3:4', '1:1', '16:9'])
+    })
+
+    it('omits imageConfig completely when neither GEMINI_IMAGE_SIZE nor aspectRatio is set', async () => {
+      const result = await generateImage(baseRequest)
+
+      expect(result.success).toBe(true)
+      const config = lastRequestConfig()
+      expect('imageConfig' in config).toBe(false)
+      expect(config.imageConfig).toBeUndefined()
+    })
+
+    it.each<ImageAspectRatio>(['3:4', '1:1', '16:9'])(
+      'passes only aspectRatio=%p in imageConfig when GEMINI_IMAGE_SIZE is unset',
+      async (aspectRatio) => {
+        const result = await generateImage({ ...baseRequest, aspectRatio })
+
+        expect(result.success).toBe(true)
+        expect(lastRequestConfig().imageConfig).toEqual({ aspectRatio })
+        expect(lastRequestConfig().thinkingConfig).toEqual({
+          thinkingLevel: 'MEDIUM',
+          includeThoughts: false,
+        })
+      }
+    )
+
+    it('passes only imageSize when GEMINI_IMAGE_SIZE=1K and aspectRatio is unset', async () => {
+      process.env.GEMINI_IMAGE_SIZE = '1K'
+
+      const result = await generateImage(baseRequest)
+
+      expect(result.success).toBe(true)
+      expect(lastRequestConfig().imageConfig).toEqual({ imageSize: '1K' })
+      expect('aspectRatio' in (lastRequestConfig().imageConfig as Record<string, unknown>)).toBe(false)
+    })
+
+    it.each<ImageAspectRatio>(['3:4', '1:1', '16:9'])(
+      'merges GEMINI_IMAGE_SIZE=1K and aspectRatio=%p without overwriting either field',
+      async (aspectRatio) => {
+        process.env.GEMINI_IMAGE_SIZE = '1K'
+
+        const result = await generateImage({ ...baseRequest, aspectRatio })
+
+        expect(result.success).toBe(true)
+        expect(lastRequestConfig().imageConfig).toEqual({
+          imageSize: '1K',
+          aspectRatio,
+        })
+        expect(lastRequestConfig().thinkingConfig).toEqual({
+          thinkingLevel: 'MEDIUM',
+          includeThoughts: false,
+        })
+        expect(mockGoogleGenAI).toHaveBeenCalledTimes(1)
+        const options = mockGoogleGenAI.mock.calls[0][0]
+        expect(options.httpOptions.timeout).toBe(25_000)
+        expect(options.httpOptions.retryOptions).toEqual({ attempts: 1 })
+      }
+    )
+
+    it('passes aspectRatio through on rollback model without model-name filtering', async () => {
+      process.env.GEMINI_IMAGE_MODEL = 'gemini-nano-banana-2.1'
+
+      const result = await generateImage({ ...baseRequest, aspectRatio: '16:9' })
+
+      expect(result.success).toBe(true)
+      expect(lastRequestConfig().imageConfig).toEqual({ aspectRatio: '16:9' })
+      expect(lastRequestConfig()).not.toHaveProperty('thinkingConfig')
+    })
+
+    it.each(['auto', '', '   ', '4:3', '9:16', ' 3:4 ', '3 : 4', null, 123])(
+      'rejects invalid internal aspectRatio=%p with configuration error before constructing GoogleGenAI',
+      async (invalidRatio) => {
+        const errorSpy = jest.spyOn(console, 'error').mockImplementation()
+        try {
+          const result = await generateImage({
+            ...baseRequest,
+            aspectRatio: invalidRatio as unknown as ImageAspectRatio,
+          })
+
+          expect(result.success).toBe(false)
+          expect(result.errorKind).toBe('configuration')
+          expect(result.error).toBe('Invalid aspectRatio; expected one of 3:4, 1:1, 16:9')
+          expect(mockGoogleGenAI).not.toHaveBeenCalled()
+          expect(__mockGenerateContent).not.toHaveBeenCalled()
+
+          const serializedLogs = JSON.stringify(errorSpy.mock.calls)
+          expect(serializedLogs).not.toContain('test-api-key')
+          expect(serializedLogs).not.toContain(baseRequest.inputImage)
+        } finally {
+          errorSpy.mockRestore()
+        }
+      }
+    )
+
+    it('records validated aspectRatio (or null for auto) in success, no-image, and failure logs without secrets', async () => {
+      const logSpy = jest.spyOn(console, 'log').mockImplementation()
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation()
+      try {
+        // 1. Success with explicit aspectRatio
+        await generateImage({ ...baseRequest, aspectRatio: '3:4' })
+        expect(logSpy).toHaveBeenCalledWith(
+          '[Gemini] Image generated',
+          expect.objectContaining({ aspectRatio: '3:4' })
+        )
+
+        // 2. Success with auto (omitted)
+        logSpy.mockClear()
+        await generateImage(baseRequest)
+        expect(logSpy).toHaveBeenCalledWith(
+          '[Gemini] Image generated',
+          expect.objectContaining({ aspectRatio: null })
+        )
+
+        // 3. No image response
+        __mockGenerateContent.mockResolvedValueOnce({
+          candidates: [{ content: { parts: [{ text: 'No image' }] } }],
+        })
+        await generateImage({ ...baseRequest, aspectRatio: '16:9' })
+        expect(errorSpy).toHaveBeenCalledWith(
+          '[Gemini] No image data in response',
+          expect.objectContaining({ aspectRatio: '16:9' })
+        )
+
+        // 4. Upstream exception (also verify timeout does not retry)
+        errorSpy.mockClear()
+        __mockGenerateContent.mockRejectedValueOnce(
+          new Error('Request timed out after 25000ms')
+        )
+        const timeoutRes = await generateImage({ ...baseRequest, aspectRatio: '1:1' })
+        expect(timeoutRes.success).toBe(false)
+        expect(timeoutRes.errorReason).toBe('timeout')
+        expect(errorSpy).toHaveBeenCalledWith(
+          '[Gemini] Image generation failed',
+          expect.objectContaining({ aspectRatio: '1:1', errorReason: 'timeout' })
+        )
+
+        const allLogs = JSON.stringify([...logSpy.mock.calls, ...errorSpy.mock.calls])
+        expect(allLogs).not.toContain('test-api-key')
+        expect(allLogs).not.toContain(baseRequest.inputImage)
+        expect(allLogs).not.toContain(FINAL_IMAGE_DATA)
+      } finally {
+        logSpy.mockRestore()
+        errorSpy.mockRestore()
+      }
+    })
   })
 
   describe('response part filtering', () => {

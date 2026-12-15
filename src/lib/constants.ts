@@ -206,6 +206,19 @@ export const GALLERY_CONFIG = {
   },
 } as const;
 
+// 📐 旅拍画幅比例白名单（客户端与服务端共用单一来源，避免客户端引入服务端 SDK）
+export const ALLOWED_ASPECT_RATIOS = ['3:4', '1:1', '16:9'] as const;
+export type ImageAspectRatio = (typeof ALLOWED_ASPECT_RATIOS)[number];
+export const ASPECT_RATIO_OPTIONS = ['auto', ...ALLOWED_ASPECT_RATIOS] as const;
+export type AspectRatioOption = (typeof ASPECT_RATIO_OPTIONS)[number];
+
+export function isImageAspectRatio(value: unknown): value is ImageAspectRatio {
+  return (
+    typeof value === 'string' &&
+    ALLOWED_ASPECT_RATIOS.some((ratio) => ratio === value)
+  );
+}
+
 // 🎯 业务常量聚合导出
 export const BUSINESS_CONSTANTS = {
   USER_LIMITS,

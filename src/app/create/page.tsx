@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, Suspense } from "react"
 import { useSession } from "next-auth/react"
 import { useRouter, useSearchParams } from "next/navigation"
-import { Camera, Sparkles, Download, ArrowLeft } from "lucide-react"
+import { Camera, Sparkles, Download, ArrowLeft, Check } from "lucide-react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Loading, LoadingOverlay } from "@/components/ui/loading"
@@ -11,7 +11,9 @@ import { ImageUpload } from "@/components/ui/image-upload"
 import { MapSelector } from "@/components/ui/map-selector"
 import { UserAvatar } from "@/components/ui/user-avatar"
 import { useTranslation } from "@/hooks/use-translation"
-import { buildDownloadFilename, resolveGeneratedImageId } from "@/lib/utils"
+import { ASPECT_RATIO_OPTIONS, type AspectRatioOption } from "@/lib/constants"
+import { ErrorCode } from "@/lib/error-handler"
+import { buildDownloadFilename, cn, resolveGeneratedImageId } from "@/lib/utils"
 import { isMapboxConfigured } from "@/lib/mapbox"
 import { resolveShowcaseDestination } from "@/lib/showcase-data"
 
@@ -31,9 +33,23 @@ interface GeneratedImage {
   createdAt: Date
 }
 
-async function readErrorMessage(response: Response, fallback: string): Promise<string> {
+const ASPECT_RATIO_PREVIEW_CLASS: Record<AspectRatioOption, string> = {
+  auto: "w-4 h-4 border-2 border-dashed rounded-sm",
+  "3:4": "w-3 h-4 border-2 rounded-sm",
+  "1:1": "w-[14px] h-[14px] border-2 rounded-sm",
+  "16:9": "w-4 h-[9px] border-2 rounded-sm",
+}
+
+async function readErrorMessage(
+  response: Response,
+  fallback: string,
+  translate?: (key: string) => string
+): Promise<string> {
   try {
     const data = await response.json()
+    if (translate && data?.error?.code === ErrorCode.INVALID_ASPECT_RATIO) {
+      return translate("error.invalidAspectRatio")
+    }
     const message = data?.error?.message
     if (typeof message === "string" && message.length > 0) {
       return message
@@ -103,6 +119,7 @@ function CreatePageContent() {
   
   const [selectedImage, setSelectedImage] = useState<File | null>(null)
   const [selectedLocation, setSelectedLocation] = useState<Location | null>(null)
+  const [selectedAspectRatio, setSelectedAspectRatio] = useState<AspectRatioOption>("auto")
   const [isGenerating, setIsGenerating] = useState(false)
   const [generatedImage, setGeneratedImage] = useState<GeneratedImage | null>(null)
   const [error, setError] = useState<string>("")
@@ -200,6 +217,9 @@ function CreatePageContent() {
       const formData = new FormData()
       formData.append("image", selectedImage)
       formData.append("location", JSON.stringify(selectedLocation))
+      if (selectedAspectRatio !== "auto") {
+        formData.append("aspectRatio", selectedAspectRatio)
+      }
 
       const response = await fetch("/api/generate", {
         method: "POST",
@@ -213,11 +233,11 @@ function CreatePageContent() {
         } else if (response.status === 429) {
           throw new Error(t('create.dailyLimitReached'))
         } else if (response.status === 400) {
-          throw new Error(await readErrorMessage(response, t('error.invalidImage')))
+          throw new Error(await readErrorMessage(response, t('error.invalidImage'), t))
         } else if (response.status === 502 || response.status === 503) {
           throw new Error(await readAiServiceErrorMessage(response, t))
         } else {
-          throw new Error(await readErrorMessage(response, t('error.unknownError')))
+          throw new Error(await readErrorMessage(response, t('error.unknownError'), t))
         }
       }
 
@@ -295,6 +315,7 @@ function CreatePageContent() {
     revokeOriginalImageUrl()
     setSelectedImage(null)
     setSelectedLocation(null)
+    setSelectedAspectRatio("auto")
     setGeneratedImage(null)
     setError("")
   }
@@ -371,6 +392,69 @@ function CreatePageContent() {
                 </div>
               </div>
 
+              {/* 画幅比例选择 */}
+              <fieldset disabled={isGenerating} className="mt-8">
+                <legend className="text-lg font-semibold mb-3">
+                  {t('create.aspectRatio')}
+                </legend>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {ASPECT_RATIO_OPTIONS.map((option) => {
+                    const isSelected = selectedAspectRatio === option
+                    return (
+                      <label
+                        key={option}
+                        className={cn(
+                          "relative flex items-center gap-3 rounded-lg border p-3 transition-colors",
+                          isGenerating ? "cursor-not-allowed opacity-60" : "cursor-pointer",
+                          isSelected
+                            ? "border-primary bg-primary/5 ring-1 ring-primary"
+                            : "border-border bg-card hover:border-primary/50",
+                          "focus-within:ring-2 focus-within:ring-primary focus-within:ring-offset-2"
+                        )}
+                      >
+                        <input
+                          type="radio"
+                          name="aspectRatio"
+                          value={option}
+                          checked={isSelected}
+                          disabled={isGenerating}
+                          onChange={() => {
+                            setSelectedAspectRatio(option)
+                            setError("")
+                          }}
+                          className="sr-only"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="flex h-6 w-6 shrink-0 items-center justify-center"
+                        >
+                          <span
+                            className={cn(
+                              ASPECT_RATIO_PREVIEW_CLASS[option],
+                              isSelected ? "border-primary" : "border-muted-foreground/70"
+                            )}
+                          />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-medium leading-tight">
+                            {t(`create.aspectRatio.${option}.label`)}
+                          </span>
+                          <span className="block text-xs text-muted-foreground mt-0.5 truncate">
+                            {t(`create.aspectRatio.${option}.desc`)}
+                          </span>
+                        </span>
+                        {isSelected && (
+                          <Check
+                            aria-hidden="true"
+                            className="h-4 w-4 shrink-0 text-primary"
+                          />
+                        )}
+                      </label>
+                    )
+                  })}
+                </div>
+              </fieldset>
+
               {/* 错误信息 */}
               {error && (
                 <div className="mt-6 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700">
@@ -406,11 +490,12 @@ function CreatePageContent() {
               {/* 原图 */}
               <div className="space-y-4">
                 <h3 className="text-lg font-semibold">{t('create.originalImage')}</h3>
-                <div className="relative aspect-square rounded-lg overflow-hidden bg-gray-100">
+                <div className="relative flex items-center justify-center rounded-lg overflow-hidden bg-gray-100 p-2">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- 原图预览使用本地对象 URL */}
                   <img
                     src={generatedImage.originalImage}
                     alt={t('create.originalImage')}
-                    className="w-full h-full object-cover"
+                    className="w-full h-auto max-h-[70vh] object-contain"
                   />
                 </div>
               </div>
@@ -418,11 +503,12 @@ function CreatePageContent() {
               {/* 生成图 */}
               <div className="space-y-4">
                 <h3 className="text-lg font-semibold">{t('create.generatedImage')}</h3>
-                <div className="relative aspect-square rounded-lg overflow-hidden bg-gray-100">
+                <div className="relative flex items-center justify-center rounded-lg overflow-hidden bg-gray-100 p-2">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- 生成图支持任意比例完整展示 */}
                   <img
                     src={generatedImage.url}
                     alt={t('create.generatedImage')}
-                    className="w-full h-full object-cover"
+                    className="w-full h-auto max-h-[70vh] object-contain"
                   />
                 </div>
               </div>

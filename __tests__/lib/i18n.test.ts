@@ -90,4 +90,34 @@ describe('i18n homepage keys and brand', () => {
       expect(translations[locale]['meta.title']).not.toContain('SnapHere')
     })
   })
+
+  it('defines bilingual aspect ratio keys with no Chinese text in English values', () => {
+    const aspectRatioKeys = [
+      'create.aspectRatio',
+      'create.aspectRatio.auto.label',
+      'create.aspectRatio.auto.desc',
+      'create.aspectRatio.3:4.label',
+      'create.aspectRatio.3:4.desc',
+      'create.aspectRatio.1:1.label',
+      'create.aspectRatio.1:1.desc',
+      'create.aspectRatio.16:9.label',
+      'create.aspectRatio.16:9.desc',
+      'error.invalidAspectRatio',
+    ]
+
+    aspectRatioKeys.forEach((key) => {
+      expect(translations.zh[key]).toBeDefined()
+      expect(translations.en[key]).toBeDefined()
+      expect(translations.zh[key].length).toBeGreaterThan(0)
+      expect(translations.en[key].length).toBeGreaterThan(0)
+      expect(/[\u3400-\u9fff]/.test(translations.en[key])).toBe(false)
+    })
+
+    expect(translations.en['error.invalidAspectRatio']).toBe(
+      'Unsupported aspect ratio. Choose 3:4, 1:1 or 16:9.'
+    )
+    expect(translations.zh['error.invalidAspectRatio']).toBe(
+      '不支持的画幅比例，请选择 3:4、1:1 或 16:9'
+    )
+  })
 })
