@@ -1,5 +1,9 @@
 // 错误处理工具类
-import { FILE_LIMITS } from "./constants"
+import {
+  FILE_LIMITS,
+  isImageAspectRatio,
+  type ImageAspectRatio,
+} from "./constants"
 
 // 错误类型定义
 export enum ErrorCode {
@@ -12,6 +16,7 @@ export enum ErrorCode {
   INVALID_IMAGE_FORMAT = 'INVALID_IMAGE_FORMAT',
   IMAGE_TOO_LARGE = 'IMAGE_TOO_LARGE',
   LOCATION_REQUIRED = 'LOCATION_REQUIRED',
+  INVALID_ASPECT_RATIO = 'INVALID_ASPECT_RATIO',
   
   // 外部服务错误
   AI_SERVICE_ERROR = 'AI_SERVICE_ERROR',
@@ -69,6 +74,10 @@ const ERROR_MESSAGES: Record<ErrorCode, { zh: string; en: string }> = {
   [ErrorCode.LOCATION_REQUIRED]: {
     zh: '请选择一个地理位置',
     en: 'Please select a location'
+  },
+  [ErrorCode.INVALID_ASPECT_RATIO]: {
+    zh: '不支持的画幅比例，请选择 3:4、1:1 或 16:9',
+    en: 'Unsupported aspect ratio. Choose 3:4, 1:1 or 16:9.'
   },
   [ErrorCode.AI_SERVICE_ERROR]: {
     zh: 'AI 服务暂时不可用，请稍后重试',
@@ -202,6 +211,28 @@ export const validators = {
     if (name !== undefined && typeof name !== 'string') {
       throw new AppError(ErrorCode.LOCATION_REQUIRED, 'Invalid location name', 400)
     }
+  },
+
+  // 验证可选画幅比例：null、空白或忽略大小写的 auto 归一化为 undefined；显式值必须命中白名单。
+  validateAspectRatio(value: FormDataEntryValue | null): ImageAspectRatio | undefined {
+    if (value === null) {
+      return undefined
+    }
+
+    if (typeof value !== 'string') {
+      throw new AppError(ErrorCode.INVALID_ASPECT_RATIO, 'Invalid aspect ratio', 400)
+    }
+
+    const trimmed = value.trim()
+    if (trimmed.length === 0 || trimmed.toLowerCase() === 'auto') {
+      return undefined
+    }
+
+    if (isImageAspectRatio(trimmed)) {
+      return trimmed
+    }
+
+    throw new AppError(ErrorCode.INVALID_ASPECT_RATIO, 'Invalid aspect ratio', 400)
   },
 
   // 验证用户认证

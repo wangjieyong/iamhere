@@ -5,8 +5,15 @@ import {
   type Part,
   type ThinkingLevel,
 } from '@google/genai';
-import { GALLERY_CONFIG } from '@/lib/constants';
+import {
+  ALLOWED_ASPECT_RATIOS,
+  GALLERY_CONFIG,
+  isImageAspectRatio,
+  type ImageAspectRatio,
+} from '@/lib/constants';
 import { sanitizeLogMessage } from '@/lib/utils';
+
+export { ALLOWED_ASPECT_RATIOS, type ImageAspectRatio };
 
 // 默认生图模型（GA，Nano Banana 3，2026-12-08 发布）。相比 Nano Banana 2.1，
 // 人物一致性显著提升，是本产品「自拍 → 实景旅拍」的核心指标；1K 输出单价持平。
@@ -116,6 +123,7 @@ export interface ImageGenerationRequest {
   style?: string;
   inputImage?: string; // base64 encoded input image
   inputImageMimeType?: string; // MIME type of input image
+  aspectRatio?: ImageAspectRatio;
 }
 
 export interface ImageGenerationResponse {
@@ -286,6 +294,19 @@ export async function generateImage(request: ImageGenerationRequest): Promise<Im
     };
   }
 
+  if (request.aspectRatio !== undefined && !isImageAspectRatio(request.aspectRatio)) {
+    console.error('[Gemini] Invalid aspectRatio parameter', {
+      model,
+    });
+    return {
+      success: false,
+      errorKind: 'configuration',
+      error: `Invalid aspectRatio; expected one of ${ALLOWED_ASPECT_RATIOS.join(', ')}`,
+    };
+  }
+
+  const aspectRatio = request.aspectRatio;
+
   const optimizedPrompt = buildOptimizedPrompt(request);
   const startedAt = Date.now();
 
@@ -322,8 +343,15 @@ export async function generateImage(request: ImageGenerationRequest): Promise<Im
         includeThoughts: false,
       };
     }
-    if (imageSize.imageSize) {
-      config.imageConfig = { imageSize: imageSize.imageSize };
+    if (imageSize.imageSize || aspectRatio) {
+      const imageConfig: NonNullable<GenerateContentConfig['imageConfig']> = {};
+      if (imageSize.imageSize) {
+        imageConfig.imageSize = imageSize.imageSize;
+      }
+      if (aspectRatio) {
+        imageConfig.aspectRatio = aspectRatio;
+      }
+      config.imageConfig = imageConfig;
     }
 
     const response = await ai.models.generateContent({
@@ -372,6 +400,7 @@ export async function generateImage(request: ImageGenerationRequest): Promise<Im
         durationMs: Date.now() - startedAt,
         hasInputImage: !!request.inputImage,
         thinkingLevel: thinking.thinkingLevel ?? null,
+        aspectRatio: aspectRatio ?? null,
         filteredImageParts,
         finishReason: finishReason ?? null,
       });
@@ -390,6 +419,7 @@ export async function generateImage(request: ImageGenerationRequest): Promise<Im
       durationMs: Date.now() - startedAt,
       hasInputImage: !!request.inputImage,
       thinkingLevel: thinking.thinkingLevel ?? null,
+      aspectRatio: aspectRatio ?? null,
       mimeType,
       // 解码后图片字节数（估算），用于观察 4.5 MB 响应体水位；不记录 Base64 本身。
       imageBytes: Buffer.byteLength(imageData, 'base64'),
@@ -414,6 +444,7 @@ export async function generateImage(request: ImageGenerationRequest): Promise<Im
       durationMs: Date.now() - startedAt,
       hasInputImage: !!request.inputImage,
       thinkingLevel: thinking.thinkingLevel ?? null,
+      aspectRatio: aspectRatio ?? null,
       errorReason,
       error: sanitizeLogMessage(error),
     });

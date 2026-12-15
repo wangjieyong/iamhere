@@ -1,9 +1,15 @@
-import { FILE_LIMITS } from '@/lib/constants'
+import {
+  ALLOWED_ASPECT_RATIOS,
+  ASPECT_RATIO_OPTIONS,
+  FILE_LIMITS,
+  isImageAspectRatio,
+} from '@/lib/constants'
 import {
   logError,
   withErrorHandler,
   ErrorCode,
   AppError,
+  createErrorResponse,
   getErrorMessage,
   validators,
 } from '@/lib/error-handler'
@@ -178,10 +184,90 @@ describe('validators.validateImageFile', () => {
   })
 })
 
+describe('validators.validateAspectRatio', () => {
+  it('exports the expected whitelist and strict type guard', () => {
+    expect(ALLOWED_ASPECT_RATIOS).toEqual(['3:4', '1:1', '16:9'])
+    expect(ASPECT_RATIO_OPTIONS).toEqual(['auto', '3:4', '1:1', '16:9'])
+    expect(isImageAspectRatio('3:4')).toBe(true)
+    expect(isImageAspectRatio('1:1')).toBe(true)
+    expect(isImageAspectRatio('16:9')).toBe(true)
+    expect(isImageAspectRatio('auto')).toBe(false)
+    expect(isImageAspectRatio(' 3:4 ')).toBe(false)
+    expect(isImageAspectRatio('4:3')).toBe(false)
+    expect(isImageAspectRatio(null)).toBe(false)
+    expect(isImageAspectRatio(169)).toBe(false)
+  })
+
+  it.each([null, '', '   ', '\t\n', 'auto', 'AUTO', ' AuTo '])(
+    'normalizes %p to undefined (auto mode)',
+    (input) => {
+      expect(validators.validateAspectRatio(input)).toBeUndefined()
+    }
+  )
+
+  it.each([
+    ['3:4', '3:4'],
+    [' 3:4 ', '3:4'],
+    ['1:1', '1:1'],
+    ['\t1:1\n', '1:1'],
+    ['16:9', '16:9'],
+    [' 16:9 ', '16:9'],
+  ] as const)('normalizes %p to %p', (input, expected) => {
+    expect(validators.validateAspectRatio(input)).toBe(expected)
+  })
+
+  it.each([
+    ['File object', new File([new Uint8Array([1])], 'ratio.txt', { type: 'text/plain' })],
+    ['non-string object', { toString: () => '3:4' } as unknown as FormDataEntryValue],
+    ['4:3', '4:3'],
+    ['9:16', '9:16'],
+    ['3 : 4', '3 : 4'],
+    ['string null', 'null'],
+    ['script tag', '<script>alert(1)</script>'],
+    ['arbitrary text', 'portrait'],
+  ])(
+    'rejects invalid aspectRatio (%s) with 400 INVALID_ASPECT_RATIO without echoing input',
+    (_label, input) => {
+      try {
+        validators.validateAspectRatio(input)
+        throw new Error('validateAspectRatio should have thrown')
+      } catch (error) {
+        expect(error).toBeInstanceOf(AppError)
+        const appError = error as AppError
+        expect(appError.code).toBe(ErrorCode.INVALID_ASPECT_RATIO)
+        expect(appError.statusCode).toBe(400)
+        expect(appError.message).toBe('Invalid aspect ratio')
+      }
+    }
+  )
+})
+
 describe('getErrorMessage', () => {
   it('uses the shared 4MB limit for IMAGE_TOO_LARGE', () => {
     expect(FILE_LIMITS.MAX_IMAGE_SIZE_MB).toBe(4)
     expect(getErrorMessage(ErrorCode.IMAGE_TOO_LARGE, 'zh')).toContain('4MB')
     expect(getErrorMessage(ErrorCode.IMAGE_TOO_LARGE, 'en')).toContain('4MB')
+  })
+
+  it('provides bilingual messages and production response shape for INVALID_ASPECT_RATIO', () => {
+    expect(getErrorMessage(ErrorCode.INVALID_ASPECT_RATIO, 'zh')).toBe(
+      '不支持的画幅比例，请选择 3:4、1:1 或 16:9'
+    )
+    expect(getErrorMessage(ErrorCode.INVALID_ASPECT_RATIO, 'en')).toBe(
+      'Unsupported aspect ratio. Choose 3:4, 1:1 or 16:9.'
+    )
+
+    const response = createErrorResponse(
+      new AppError(ErrorCode.INVALID_ASPECT_RATIO, 'Invalid aspect ratio', 400),
+      'zh'
+    )
+    expect(response).toEqual({
+      success: false,
+      error: {
+        code: 'INVALID_ASPECT_RATIO',
+        message: '不支持的画幅比例，请选择 3:4、1:1 或 16:9',
+        details: undefined,
+      },
+    })
   })
 })

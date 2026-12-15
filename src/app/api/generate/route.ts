@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma"
 import { AppError, ErrorCode, createErrorResponse, logError, validators } from "@/lib/error-handler"
 import { generateImage, ImageGenerationRequest } from "@/lib/gemini"
 import { Prisma } from "@prisma/client"
-import { USER_LIMITS } from "@/lib/constants"
+import { USER_LIMITS, type ImageAspectRatio } from "@/lib/constants"
 
 interface User {
   id: string
@@ -63,6 +63,7 @@ export async function POST(request: NextRequest) {
     const formData = await request.formData()
     const imageFile = formData.get("image")
     const locationData = formData.get("location")
+    const aspectRatioData = formData.get("aspectRatio")
 
     if (!(imageFile instanceof File) || imageFile.size === 0) {
       const error = new AppError(ErrorCode.INVALID_IMAGE_FORMAT, 'Image file is required', 400)
@@ -70,9 +71,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(errorResponse, { status: 400 })
     }
 
-    // 在解析大文件、调用模型或写入数据库前，先拒绝非法 MIME / 超限文件。
+    // 在解析大文件、调用模型或写入数据库前，先拒绝非法 MIME / 超限文件 / 非法画幅。
+    let aspectRatio: ImageAspectRatio | undefined
     try {
       validators.validateImageFile(imageFile)
+      aspectRatio = validators.validateAspectRatio(aspectRatioData)
     } catch (validationError) {
       if (validationError instanceof AppError) {
         const errorResponse = createErrorResponse(validationError, 'zh')
@@ -117,7 +120,8 @@ export async function POST(request: NextRequest) {
       inputImage: base64Image,
       inputImageMimeType: imageFile.type || undefined,
       prompt: basePrompt,
-      location: location.address
+      location: location.address,
+      ...(aspectRatio ? { aspectRatio } : {}),
     }
 
     // 全链路唯一一次模型调用；失败关闭，不回退假图、不入库、不扣额。

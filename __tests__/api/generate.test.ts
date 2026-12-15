@@ -10,6 +10,7 @@
  */
 import { NextRequest } from 'next/server'
 import { getServerSession } from 'next-auth/next'
+import { GoogleGenAI } from '@google/genai'
 import { prisma } from '@/lib/prisma'
 import { FILE_LIMITS } from '@/lib/constants'
 import { POST } from '@/app/api/generate/route'
@@ -34,6 +35,7 @@ jest.mock('@google/genai', () => {
 const { __mockGenerateContent } = jest.requireMock('@google/genai') as {
   __mockGenerateContent: jest.Mock
 }
+const mockGoogleGenAI = GoogleGenAI as unknown as jest.Mock
 
 const mockGetServerSession = getServerSession as jest.MockedFunction<typeof getServerSession>
 const mockUserFindUnique = prisma.user.findUnique as jest.Mock
@@ -66,7 +68,10 @@ function successCreateResult(mimeType = 'image/jpeg') {
   }
 }
 
-function buildRequest(location: unknown = { lat: 0, lng: 0, address: 'Null Island' }) {
+function buildRequest(
+  location: unknown = { lat: 0, lng: 0, address: 'Null Island' },
+  aspectRatio?: FormDataEntryValue
+) {
   const formData = new FormData()
   formData.append(
     'image',
@@ -76,6 +81,9 @@ function buildRequest(location: unknown = { lat: 0, lng: 0, address: 'Null Islan
     'location',
     typeof location === 'string' ? location : JSON.stringify(location)
   )
+  if (aspectRatio !== undefined) {
+    formData.append('aspectRatio', aspectRatio)
+  }
 
   return new NextRequest('http://localhost/api/generate', {
     method: 'POST',
@@ -416,5 +424,154 @@ describe('POST /api/generate', () => {
     expect(mockCreate.mock.calls[0][0].data).toEqual(
       expect.objectContaining({ locationLat: 0, locationLng: 0 })
     )
+  })
+
+  describe('aspectRatio validation and passthrough', () => {
+    it.each([
+      ['omitted', undefined],
+      ['empty string', ''],
+      ['whitespace only', '   '],
+      ['auto lowercase', 'auto'],
+      ['AUTO uppercase', 'AUTO'],
+      ['mixed-case auto with whitespace', '  AuTo \t'],
+    ])(
+      'treats %s aspectRatio as auto mode without attaching imageConfig.aspectRatio',
+      async (_label, aspectRatio) => {
+        const response = await POST(buildRequest(undefined, aspectRatio))
+        const body = await response.json()
+
+        expect(response.status).toBe(200)
+        expect(body).toEqual(
+          expect.objectContaining({
+            success: true,
+            id: 'generated-1',
+            imageUrl: expect.stringMatching(/^data:image\/jpeg;base64,/),
+            prompt: expect.any(String),
+            remainingUsage: 99,
+            generatedImage: expect.objectContaining({ id: 'generated-1' }),
+          })
+        )
+        expect(Object.keys(body).sort()).toEqual([
+          'generatedImage',
+          'id',
+          'imageUrl',
+          'prompt',
+          'remainingUsage',
+          'success',
+        ])
+
+        expect(mockGoogleGenAI).toHaveBeenCalledTimes(1)
+        expect(__mockGenerateContent).toHaveBeenCalledTimes(1)
+        const sdkConfig = __mockGenerateContent.mock.calls[0][0].config as Record<string, unknown>
+        expect('imageConfig' in sdkConfig).toBe(false)
+        expect(mockTransaction).toHaveBeenCalledTimes(1)
+        expect(mockCreate).toHaveBeenCalledTimes(1)
+        expect(mockUpsert).toHaveBeenCalledTimes(1)
+      }
+    )
+
+    it.each([
+      ['3:4', '3:4'],
+      [' 3:4 ', '3:4'],
+      ['1:1', '1:1'],
+      ['16:9', '16:9'],
+      ['  16:9\n', '16:9'],
+    ])(
+      'passes validated aspectRatio %p as %p to Gemini imageConfig',
+      async (rawRatio, expectedRatio) => {
+        const response = await POST(buildRequest(undefined, rawRatio))
+        const body = await response.json()
+
+        expect(response.status).toBe(200)
+        expect(body.success).toBe(true)
+        expect(body.id).toBe('generated-1')
+        expect(body.remainingUsage).toBe(99)
+        expect(mockGoogleGenAI).toHaveBeenCalledTimes(1)
+        expect(__mockGenerateContent).toHaveBeenCalledTimes(1)
+
+        const sdkCall = __mockGenerateContent.mock.calls[0][0]
+        expect(sdkCall.config.imageConfig).toEqual({ aspectRatio: expectedRatio })
+        expect(mockTransaction).toHaveBeenCalledTimes(1)
+        expect(mockCreate).toHaveBeenCalledTimes(1)
+        expect(mockUpsert).toHaveBeenCalledTimes(1)
+      }
+    )
+
+    it('merges GEMINI_IMAGE_SIZE=1K with explicit aspectRatio through the route', async () => {
+      process.env.GEMINI_IMAGE_SIZE = '1K'
+
+      const response = await POST(buildRequest(undefined, '16:9'))
+      const body = await response.json()
+
+      expect(response.status).toBe(200)
+      expect(body.success).toBe(true)
+      expect(__mockGenerateContent.mock.calls[0][0].config.imageConfig).toEqual({
+        imageSize: '1K',
+        aspectRatio: '16:9',
+      })
+    })
+
+    it.each([
+      ['File entry', new File([new Uint8Array([1, 2])], 'ratio.bin', { type: 'text/plain' })],
+      ['4:3', '4:3'],
+      ['9:16', '9:16'],
+      ['spaced 3 : 4', '3 : 4'],
+      ['string null', 'null'],
+      ['script injection', '<script>alert(1)</script>'],
+      ['arbitrary string', 'wide'],
+    ])(
+      'rejects invalid aspectRatio (%s) with 400 before reading image bytes, constructing SDK, or writing DB',
+      async (_label, invalidRatio) => {
+        // 使用固定 FormData 请求替身监听 image.arrayBuffer，避免把 multipart 解析计入业务读取
+        const imageFile = new File([new Uint8Array([1, 2, 3])], 'photo.jpg', {
+          type: 'image/jpeg',
+        })
+        const arrayBufferSpy = jest.spyOn(imageFile, 'arrayBuffer')
+        const formData = new FormData()
+        formData.append('image', imageFile)
+        formData.append('location', JSON.stringify({ lat: 0, lng: 0, address: 'Null Island' }))
+        formData.append('aspectRatio', invalidRatio)
+
+        const requestDouble = {
+          formData: async () => formData,
+        } as unknown as NextRequest
+
+        const response = await POST(requestDouble)
+        const body = await response.json()
+
+        expect(response.status).toBe(400)
+        expect(body).toEqual({
+          success: false,
+          error: {
+            code: 'INVALID_ASPECT_RATIO',
+            message: '不支持的画幅比例，请选择 3:4、1:1 或 16:9',
+          },
+        })
+        expect(arrayBufferSpy).not.toHaveBeenCalled()
+        expect(mockGoogleGenAI).not.toHaveBeenCalled()
+        expect(__mockGenerateContent).not.toHaveBeenCalled()
+        expect(mockTransaction).not.toHaveBeenCalled()
+        expect(mockCreate).not.toHaveBeenCalled()
+        expect(mockUpsert).not.toHaveBeenCalled()
+      }
+    )
+
+    it('preserves 401/404/429 priority ahead of aspectRatio validation', async () => {
+      mockGetServerSession.mockResolvedValueOnce(null)
+      const unauthRes = await POST(buildRequest(undefined, '9:16'))
+      expect(unauthRes.status).toBe(401)
+
+      mockUserFindUnique.mockResolvedValueOnce(null)
+      const notFoundRes = await POST(buildRequest(undefined, '9:16'))
+      expect(notFoundRes.status).toBe(404)
+
+      mockUserFindUnique.mockResolvedValueOnce({
+        id: 'user-1',
+        email: 'user@example.com',
+        dailyUsage: [{ date: new Date(), count: 100 }],
+      } as never)
+      const limitRes = await POST(buildRequest(undefined, '9:16'))
+      expect(limitRes.status).toBe(429)
+    })
   })
 })

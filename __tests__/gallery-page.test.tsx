@@ -488,4 +488,174 @@ describe('GalleryPage (/gallery)', () => {
       expect(alertSpy).toHaveBeenCalledWith('Link copied to clipboard')
     })
   })
+
+  it('displays portrait, square, landscape, and legacy images with object-contain (no crop/zoom), visible card actions, bounded detail modal, and original downloads', async () => {
+    const longLocation =
+      'Observation Deck at Shibuya Sky with Very Long Location Name That Wraps Cleanly Across Mobile and Desktop Viewports'
+    const longPrompt =
+      'Photorealistic portrait travel shot '.repeat(12).trim()
+
+    mockFetch.mockResolvedValueOnce(
+      createJsonResponse({
+        images: [
+          {
+            id: 'img-portrait',
+            imageUrl: '/api/gallery/img-portrait/image',
+            thumbnailUrl: '/api/gallery/img-portrait/image?w=480',
+            prompt: longPrompt,
+            location: longLocation,
+            locationLat: 35.6584,
+            locationLng: 139.7022,
+            createdAt: '2026-02-10T00:00:00.000Z',
+          },
+          {
+            id: 'img-square',
+            imageUrl: '/api/gallery/img-square/image',
+            thumbnailUrl: '/api/gallery/img-square/image?w=480',
+            prompt: 'Square sample',
+            location: 'Kyoto',
+            locationLat: 35.0116,
+            locationLng: 135.7681,
+            createdAt: '2026-02-11T00:00:00.000Z',
+          },
+          {
+            id: 'img-landscape',
+            imageUrl: '/api/gallery/img-landscape/image',
+            thumbnailUrl: '/api/gallery/img-landscape/image?w=480',
+            prompt: 'Landscape sample',
+            location: 'Interlaken',
+            locationLat: 46.6863,
+            locationLng: 7.8632,
+            createdAt: '2026-02-12T00:00:00.000Z',
+          },
+          {
+            // Legacy record without thumbnailUrl
+            id: 'img-legacy',
+            imageUrl: '/api/gallery/img-legacy/image',
+            prompt: 'Legacy photo without thumbnailUrl',
+            location: 'Reykjavik',
+            locationLat: null,
+            locationLng: null,
+            createdAt: '2025-11-01T00:00:00.000Z',
+          },
+        ],
+        total: 4,
+        page: 1,
+        limit: 12,
+        totalPages: 1,
+        hasMore: false,
+      })
+    )
+
+    const createObjectURLMock = jest.fn(() => 'blob:mock-original-url')
+    const revokeObjectURLMock = jest.fn()
+    Object.defineProperty(window.URL, 'createObjectURL', {
+      writable: true,
+      value: createObjectURLMock,
+    })
+    Object.defineProperty(window.URL, 'revokeObjectURL', {
+      writable: true,
+      value: revokeObjectURLMock,
+    })
+    const anchorClickSpy = jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {})
+
+    render(<GalleryPage />)
+
+    const portraitImg = await screen.findByAltText(`AI Generated Image - ${longLocation}`)
+    const squareImg = screen.getByAltText('AI Generated Image - Kyoto')
+    const landscapeImg = screen.getByAltText('AI Generated Image - Interlaken')
+    const legacyImg = screen.getByAltText('AI Generated Image - Reykjavik')
+
+    // List cards keep square grid slots, contain full image without cover or hover scale
+    for (const img of [portraitImg, squareImg, landscapeImg, legacyImg]) {
+      expect(img.parentElement).toHaveClass('aspect-square')
+      expect(img).toHaveClass('w-full', 'h-full', 'object-contain')
+      expect(img).not.toHaveClass('object-cover')
+      expect(img).not.toHaveClass('group-hover:scale-105')
+      expect(img).toHaveAttribute('loading', 'lazy')
+    }
+
+    // Legacy record falls back to imageUrl when thumbnailUrl is omitted
+    expect(portraitImg).toHaveAttribute('src', '/api/gallery/img-portrait/image?w=480')
+    expect(legacyImg).toHaveAttribute('src', '/api/gallery/img-legacy/image')
+
+    // Card download button is always visible (not inside hover-only opacity-0 overlay)
+    const cardDownloadButtons = screen.getAllByTitle('Download')
+    expect(cardDownloadButtons).toHaveLength(4)
+    expect(cardDownloadButtons[0].closest('.opacity-0')).toBeNull()
+
+    // Downloading from a card requests original imageUrl (never ?w=480)
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      headers: {
+        get: (name: string) => (name.toLowerCase() === 'content-type' ? 'image/jpeg' : null),
+      },
+      blob: async () => new Blob(['legacy-bytes'], { type: 'image/jpeg' }),
+    })
+    fireEvent.click(cardDownloadButtons[3])
+    await waitFor(() => {
+      expect(mockFetch).toHaveBeenLastCalledWith('/api/gallery/img-legacy/image')
+    })
+
+    // Open detail modal for portrait image
+    fireEvent.click(portraitImg)
+    const modal = screen.getByTestId('gallery-detail-modal')
+    expect(modal).toHaveClass(
+      'max-h-[90vh]',
+      'supports-[max-height:90dvh]:max-h-[90dvh]',
+      'lg:h-[90vh]',
+      'lg:supports-[height:90dvh]:h-[90dvh]'
+    )
+
+    const modalImg = within(modal).getByAltText(`AI Generated Image - ${longLocation}`)
+    expect(modalImg).toHaveAttribute('src', '/api/gallery/img-portrait/image')
+    expect(modalImg).toHaveClass(
+      'w-auto',
+      'h-auto',
+      'max-w-full',
+      'max-h-[65vh]',
+      'lg:max-h-full',
+      'object-contain'
+    )
+    expect(modalImg).not.toHaveClass('object-cover')
+    expect(modalImg).not.toHaveClass('lg:max-h-[82vh]')
+    expect(modalImg.parentElement).toHaveClass(
+      'lg:h-full',
+      'lg:min-h-0',
+      'lg:overflow-hidden',
+      'shrink-0'
+    )
+    const contentRow = modalImg.parentElement?.parentElement
+    expect(contentRow).toHaveClass('flex-1', 'min-h-0', 'overflow-y-auto', 'lg:overflow-hidden')
+    const detailColumn = contentRow?.children[1]
+    expect(detailColumn).toHaveClass('lg:h-full', 'lg:min-h-0', 'shrink-0', 'lg:shrink')
+    expect(detailColumn?.children[0]).toHaveClass('lg:min-h-0', 'lg:overflow-y-auto')
+    expect(detailColumn?.children[1]).toHaveClass('shrink-0')
+
+    // Close button lives in fixed visible header and closes the modal
+    const closeBtn = within(modal).getByRole('button', { name: 'Close' })
+    expect(closeBtn).toBeInTheDocument()
+
+    // Download inside modal fetches original imageUrl (no ?w=480)
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      headers: {
+        get: (name: string) => (name.toLowerCase() === 'content-type' ? 'image/png' : null),
+      },
+      blob: async () => new Blob(['portrait-png'], { type: 'image/png' }),
+    })
+    fireEvent.click(within(modal).getByRole('button', { name: 'Download' }))
+    await waitFor(() => {
+      expect(mockFetch).toHaveBeenLastCalledWith('/api/gallery/img-portrait/image')
+    })
+
+    fireEvent.click(closeBtn)
+    expect(screen.queryByTestId('gallery-detail-modal')).not.toBeInTheDocument()
+
+    anchorClickSpy.mockRestore()
+  })
 })
