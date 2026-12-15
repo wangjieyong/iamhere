@@ -203,7 +203,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(errorResponse, { status: 503 })
     }
 
-    // 返回成功响应：顶层 id 与 generatedImage.id 一致，兼容旧调用方。
+    // 返回成功响应：顶层 id 与 generatedImage.id 一致，兼容旧调用方；
+    // 仅在顶层保留唯一一份 imageUrl Base64，避免嵌套 generatedImage 重复传输图片载荷。
     return NextResponse.json({
       success: true,
       id: generatedImage?.id ?? null,
@@ -213,7 +214,15 @@ export async function POST(request: NextRequest) {
         0,
         USER_LIMITS.DAILY_GENERATION_LIMIT - (currentUsageCount + 1)
       ),
-      generatedImage
+      generatedImage: generatedImage && {
+        id: generatedImage.id,
+        userId: generatedImage.userId,
+        prompt: generatedImage.prompt,
+        location: generatedImage.location,
+        locationLat: generatedImage.locationLat,
+        locationLng: generatedImage.locationLng,
+        createdAt: generatedImage.createdAt,
+      },
     })
 
   } catch (error) {
