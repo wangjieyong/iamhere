@@ -1,11 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSession, signOut } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Button } from '@/components/ui/button';
-import { User, Globe, LogOut, Camera, Download, Trash2, Settings as SettingsIcon } from 'lucide-react';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { User, Globe, LogOut, Camera, Download, Trash2, Settings as SettingsIcon, BarChart3 } from 'lucide-react';
 import { useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { USER_LIMITS } from '@/lib/constants';
 import { useTranslation } from '@/hooks/use-translation';
@@ -101,8 +101,72 @@ export default function SettingsPage() {
     dailyLimit: USER_LIMITS.DAILY_GENERATION_LIMIT
   });
   const [userProvider, setUserProvider] = useState<string>('');
+  const [authorizedAdminUserId, setAuthorizedAdminUserId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const { showConfirm, ConfirmDialog } = useConfirmDialog();
+  const adminAccessAbortRef = useRef<AbortController | null>(null);
+  const adminAccessRequestIdRef = useRef(0);
+
+  const rawSessionUserId = (session?.user as { id?: unknown } | undefined)?.id;
+  const sessionUserId =
+    status === 'authenticated' &&
+    typeof rawSessionUserId === 'string' &&
+    rawSessionUserId.trim().length > 0
+      ? rawSessionUserId.trim()
+      : null;
+
+  const currentSessionUserIdRef = useRef<string | null>(sessionUserId);
+  currentSessionUserIdRef.current = sessionUserId;
+
+  const canViewAdminStats =
+    status === 'authenticated' &&
+    sessionUserId !== null &&
+    authorizedAdminUserId === sessionUserId;
+
+  const checkAdminAccess = useCallback(async (expectedUserId: string) => {
+    if (adminAccessAbortRef.current) {
+      adminAccessAbortRef.current.abort();
+      adminAccessAbortRef.current = null;
+    }
+
+    const controller = new AbortController();
+    adminAccessAbortRef.current = controller;
+    const requestId = ++adminAccessRequestIdRef.current;
+
+    setAuthorizedAdminUserId(null);
+
+    try {
+      const response = await fetch('/api/admin/access', {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'same-origin',
+        signal: controller.signal,
+      });
+
+      if (
+        controller.signal.aborted ||
+        requestId !== adminAccessRequestIdRef.current ||
+        currentSessionUserIdRef.current !== expectedUserId
+      ) {
+        return;
+      }
+
+      setAuthorizedAdminUserId(response.status === 204 ? expectedUserId : null);
+    } catch {
+      if (
+        controller.signal.aborted ||
+        requestId !== adminAccessRequestIdRef.current ||
+        currentSessionUserIdRef.current !== expectedUserId
+      ) {
+        return;
+      }
+      setAuthorizedAdminUserId(null);
+    } finally {
+      if (adminAccessAbortRef.current === controller) {
+        adminAccessAbortRef.current = null;
+      }
+    }
+  }, []);
 
   useEffect(() => {
     if (status === 'unauthenticated') {
@@ -115,6 +179,50 @@ export default function SettingsPage() {
       fetchUserProvider();
     }
   }, [session, status, router]);
+
+  useEffect(() => {
+    if (status !== 'authenticated' || !sessionUserId) {
+      adminAccessRequestIdRef.current += 1;
+      if (adminAccessAbortRef.current) {
+        adminAccessAbortRef.current.abort();
+        adminAccessAbortRef.current = null;
+      }
+      setAuthorizedAdminUserId(null);
+      return;
+    }
+
+    void checkAdminAccess(sessionUserId);
+
+    return () => {
+      adminAccessRequestIdRef.current += 1;
+      if (adminAccessAbortRef.current) {
+        adminAccessAbortRef.current.abort();
+        adminAccessAbortRef.current = null;
+      }
+    };
+  }, [status, sessionUserId, checkAdminAccess]);
+
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) {
+        return;
+      }
+      if (status === 'authenticated' && sessionUserId) {
+        void checkAdminAccess(sessionUserId);
+      } else {
+        adminAccessRequestIdRef.current += 1;
+        if (adminAccessAbortRef.current) {
+          adminAccessAbortRef.current.abort();
+          adminAccessAbortRef.current = null;
+        }
+        setAuthorizedAdminUserId(null);
+      }
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    return () => {
+      window.removeEventListener('pageshow', handlePageShow);
+    };
+  }, [status, sessionUserId, checkAdminAccess]);
 
   const fetchUserStats = async () => {
     try {
@@ -366,6 +474,19 @@ export default function SettingsPage() {
                 <Camera className="h-4 w-4 mr-2" />
                 {t('settings.createNew')}
               </Button>
+              {canViewAdminStats && (
+                <Link
+                  href="/settings/admin"
+                  prefetch={false}
+                  className={buttonVariants({
+                    variant: 'outline',
+                    className: 'w-full justify-start',
+                  })}
+                >
+                  <BarChart3 className="h-4 w-4 mr-2" aria-hidden="true" />
+                  {t('settings.adminStats')}
+                </Link>
+              )}
             </CardContent>
           </Card>
 
