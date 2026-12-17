@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useSession } from 'next-auth/react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -9,13 +10,15 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useTranslation } from '@/hooks/use-translation'
 import type { AdminStatsSummary } from '@/lib/admin-stats'
+import { isAdminStatsTrend, localSnapshotTime, type AdminStatsTrend as Trend } from '@/lib/admin-stats-trend'
+import { AdminStatsTrend, type WindowLength } from './AdminStatsTrend'
 
 type LoadState = 'loading' | 'ready' | 'error' | 'denied'
 
 interface ScopedAdminStatsState {
   ownerUserId: string
   loadState: LoadState
-  stats: AdminStatsSummary | null
+  stats: Trend | null
 }
 
 function isNonNegativeSafeInteger(value: unknown): value is number {
@@ -54,6 +57,7 @@ function AdminStatsSessionBody({ sessionUserId }: { sessionUserId: string }) {
   const router = useRouter()
   const { t } = useTranslation()
 
+  const [windowLength, setWindowLength] = useState<WindowLength>(7)
   const [scopedState, setScopedState] = useState<ScopedAdminStatsState>(() => ({
     ownerUserId: sessionUserId,
     loadState: 'loading',
@@ -87,7 +91,7 @@ function AdminStatsSessionBody({ sessionUserId }: { sessionUserId: string }) {
       })
 
       try {
-        const response = await fetch('/api/admin/stats', {
+        const response = await fetch('/api/admin/stats?view=trend', {
           method: 'GET',
           cache: 'no-store',
           credentials: 'same-origin',
@@ -140,7 +144,7 @@ function AdminStatsSessionBody({ sessionUserId }: { sessionUserId: string }) {
           return
         }
 
-        if (!isValidAdminStatsSummary(payload)) {
+        if (!isAdminStatsTrend(payload)) {
           setScopedState({
             ownerUserId: expectedUserId,
             loadState: 'error',
@@ -186,27 +190,29 @@ function AdminStatsSessionBody({ sessionUserId }: { sessionUserId: string }) {
   }, [sessionUserId, loadStats, abortInFlight])
 
   useEffect(() => {
+    const handlePageHide = (event: PageTransitionEvent) => {
+      if (!event.persisted) return
+      requestIdRef.current += 1
+      abortInFlight()
+      // Remove metrics before the browser can retain this DOM for restoration.
+      flushSync(() => setScopedState({ ownerUserId: sessionUserId, loadState: 'loading', stats: null }))
+    }
     const handlePageShow = (event: PageTransitionEvent) => {
       if (event.persisted) {
         void loadStats(sessionUserId)
       }
     }
+    window.addEventListener('pagehide', handlePageHide)
     window.addEventListener('pageshow', handlePageShow)
     return () => {
+      window.removeEventListener('pagehide', handlePageHide)
       window.removeEventListener('pageshow', handlePageShow)
     }
-  }, [sessionUserId, loadStats])
+  }, [sessionUserId, loadStats, abortInFlight])
 
   const isOwnedByCurrentUser = scopedState.ownerUserId === sessionUserId
   const loadState: LoadState = isOwnedByCurrentUser ? scopedState.loadState : 'loading'
   const stats = isOwnedByCurrentUser && loadState === 'ready' ? scopedState.stats : null
-
-  const isAllZero =
-    stats !== null &&
-    stats.today.newUsers === 0 &&
-    stats.today.successfulGenerations === 0 &&
-    stats.last7Days.newUsers === 0 &&
-    stats.last7Days.successfulGenerations === 0
 
   return (
     <>
@@ -265,117 +271,8 @@ function AdminStatsSessionBody({ sessionUserId }: { sessionUserId: string }) {
 
       {loadState === 'ready' && stats && (
         <>
-          <Card>
-            <CardHeader className="space-y-2">
-              <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
-                <div>
-                  <span className="font-medium text-foreground">
-                    {t('adminStats.timeZoneLabel')}:{' '}
-                  </span>
-                  <span data-testid="admin-stats-timezone">
-                    {stats.timeZone} ({stats.utcOffset})
-                  </span>
-                </div>
-                <div>
-                  <span className="font-medium text-foreground">
-                    {t('adminStats.dateRangeLabel')}:{' '}
-                  </span>
-                  <span data-testid="admin-stats-date-range">
-                    {stats.last7DaysStartDate} ~ {stats.last7DaysEndDate}
-                  </span>
-                </div>
-              </div>
-              <CardDescription>{t('adminStats.boundaryNote')}</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left">
-                  <thead>
-                    <tr className="border-b text-sm text-muted-foreground">
-                      <th scope="col" className="py-3 pr-4 font-medium">
-                        {t('adminStats.colPeriod')}
-                      </th>
-                      <th scope="col" className="py-3 px-4 font-medium text-right">
-                        {t('adminStats.colNewUsers')}
-                      </th>
-                      <th scope="col" className="py-3 pl-4 font-medium text-right">
-                        {t('adminStats.colSuccessfulGenerations')}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    <tr>
-                      <th scope="row" className="py-4 pr-4 font-medium align-top">
-                        <div>{t('adminStats.rowToday')}</div>
-                        <div className="text-xs font-normal text-muted-foreground mt-0.5">
-                          {stats.todayDate}
-                        </div>
-                      </th>
-                      <td className="py-4 px-4 text-right align-top">
-                        <span
-                          className="text-2xl font-bold text-primary tabular-nums"
-                          data-testid="metric-today-new-users"
-                        >
-                          {stats.today.newUsers}
-                        </span>
-                        <span className="ml-1.5 text-xs text-muted-foreground">
-                          {t('adminStats.unitAccounts')}
-                        </span>
-                      </td>
-                      <td className="py-4 pl-4 text-right align-top">
-                        <span
-                          className="text-2xl font-bold text-primary tabular-nums"
-                          data-testid="metric-today-successful-generations"
-                        >
-                          {stats.today.successfulGenerations}
-                        </span>
-                        <span className="ml-1.5 text-xs text-muted-foreground">
-                          {t('adminStats.unitGenerations')}
-                        </span>
-                      </td>
-                    </tr>
-                    <tr>
-                      <th scope="row" className="py-4 pr-4 font-medium align-top">
-                        <div>{t('adminStats.rowLast7Days')}</div>
-                        <div className="text-xs font-normal text-muted-foreground mt-0.5">
-                          {stats.last7DaysStartDate} ~ {stats.last7DaysEndDate} ·{' '}
-                          {t('adminStats.rowLast7DaysNote')}
-                        </div>
-                      </th>
-                      <td className="py-4 px-4 text-right align-top">
-                        <span
-                          className="text-2xl font-bold text-primary tabular-nums"
-                          data-testid="metric-last7days-new-users"
-                        >
-                          {stats.last7Days.newUsers}
-                        </span>
-                        <span className="ml-1.5 text-xs text-muted-foreground">
-                          {t('adminStats.unitAccounts')}
-                        </span>
-                      </td>
-                      <td className="py-4 pl-4 text-right align-top">
-                        <span
-                          className="text-2xl font-bold text-primary tabular-nums"
-                          data-testid="metric-last7days-successful-generations"
-                        >
-                          {stats.last7Days.successfulGenerations}
-                        </span>
-                        <span className="ml-1.5 text-xs text-muted-foreground">
-                          {t('adminStats.unitGenerations')}
-                        </span>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              {isAllZero && (
-                <p className="text-xs text-muted-foreground rounded-md bg-muted/50 px-3 py-2">
-                  {t('adminStats.emptyNotice')}
-                </p>
-              )}
-            </CardContent>
-          </Card>
+          <AdminStatsOverview stats={stats} />
+          <AdminStatsTrend stats={stats} windowLength={windowLength} onWindowChange={setWindowLength} />
 
           <Card>
             <CardHeader>
@@ -395,6 +292,74 @@ function AdminStatsSessionBody({ sessionUserId }: { sessionUserId: string }) {
         </>
       )}
     </>
+  )
+}
+
+function AdminStatsOverview({ stats }: { stats: Trend }) {
+  const { t } = useTranslation()
+  const today = stats.days[29]
+  const last7DaysRange = `${stats.days[23].date} ~ ${today.date}`
+  const utcOffset = `UTC${stats.utcOffset}`
+  const timeZone = stats.timeZone === utcOffset ? utcOffset : `${stats.timeZone} (${utcOffset})`
+  const snapshot = localSnapshotTime(stats.asOf, stats.utcOffset).slice(0, 19).replace('T', ' ')
+  const rows = [
+    { key: 'today', label: t('adminStats.rowToday'), detail: `${today.date} · ${t('adminStats.todayPartial')}`, metrics: today.metrics },
+    { key: 'last7days', label: t('adminStats.rowLast7Days'), detail: last7DaysRange, metrics: stats.last7Days.summary.metrics },
+  ]
+  return (
+    <Card>
+      <CardHeader className="space-y-2 p-4 sm:p-6">
+        <dl>
+          <dt className="text-sm font-medium">{t('adminStats.registeredStock')}</dt>
+          <dd className="break-words text-2xl font-bold text-primary tabular-nums" data-testid="admin-stats-stock">
+            {stats.currentRegisteredUsers}{' '}
+            <span className="text-xs font-normal text-muted-foreground">{t('adminStats.unitAccounts')}</span>
+          </dd>
+        </dl>
+        <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
+          <div>
+            <dt className="font-medium text-foreground">{t('adminStats.asOf')}</dt>
+            <dd><time dateTime={stats.asOf}>{snapshot}</time></dd>
+          </div>
+          <div>
+            <dt className="font-medium text-foreground">{t('adminStats.timeZoneLabel')}</dt>
+            <dd data-testid="admin-stats-timezone">{timeZone}</dd>
+          </div>
+          <div>
+            <dt className="font-medium text-foreground">{t('adminStats.dateRangeLabel')}</dt>
+            <dd data-testid="admin-stats-date-range">{last7DaysRange}</dd>
+          </div>
+        </dl>
+        <CardDescription>{t('adminStats.boundaryNote')}</CardDescription>
+      </CardHeader>
+      <CardContent className="px-4 sm:px-6">
+        <table className="w-full table-fixed border-collapse text-left">
+          <thead>
+            <tr className="border-b text-xs text-muted-foreground sm:text-sm">
+              <th scope="col" className="w-2/5 py-2 pr-2 font-medium">{t('adminStats.colPeriod')}</th>
+              <th scope="col" className="py-2 pr-2 font-medium">{t('adminStats.colNewUsers')}</th>
+              <th scope="col" className="py-2 font-medium">{t('adminStats.colSuccessfulGenerations')}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {rows.map(row => (
+              <tr key={row.key}>
+                <th scope="row" className="py-3 pr-2 align-top text-sm font-medium">
+                  {row.label}
+                  <div className="mt-0.5 text-xs font-normal text-muted-foreground">{row.detail}</div>
+                </th>
+                <td className="break-words py-3 pr-2 align-top font-semibold text-primary tabular-nums" data-testid={`metric-${row.key}-new-users`}>
+                  {row.metrics?.newUsers ?? t('adminStats.historicalGap')}
+                </td>
+                <td className="break-words py-3 align-top font-semibold text-primary tabular-nums" data-testid={`metric-${row.key}-successful-generations`}>
+                  {row.metrics?.successfulGenerations ?? t('adminStats.historicalGap')}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </CardContent>
+    </Card>
   )
 }
 
@@ -424,8 +389,8 @@ export function AdminStats() {
   return (
     <div className="min-h-screen bg-background">
       <header className="border-b bg-white/80 backdrop-blur-sm sticky top-0 z-50">
-        <div className="container mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center space-x-4">
+        <div className="container mx-auto px-4 min-h-16 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <Link
               href="/settings"
               prefetch={false}
@@ -435,7 +400,7 @@ export function AdminStats() {
             </Link>
             <div className="flex items-center space-x-2">
               <BarChart3 className="h-5 w-5 text-primary" aria-hidden="true" />
-              <h1 className="text-xl font-semibold">{t('adminStats.title')}</h1>
+              <h1 className="text-lg font-semibold sm:text-xl">{t('adminStats.title')}</h1>
             </div>
           </div>
           <Link

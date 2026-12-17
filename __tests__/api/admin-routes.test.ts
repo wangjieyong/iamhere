@@ -3,6 +3,8 @@
  */
 import { verifyAdminAccess } from '@/lib/admin-auth'
 import { getAdminStats } from '@/lib/admin-stats'
+import { getRegistrationGenerationStats, type StatsResult } from '@/lib/registration-generation-stats'
+import { inconsistentTrendCases, sampleTrend } from '../fixtures/admin-stats-trend'
 import {
   GET as getAdminAccess,
   dynamic as accessDynamic,
@@ -27,6 +29,13 @@ jest.mock('@/lib/admin-auth', () => {
 jest.mock('@/lib/admin-stats', () => ({
   getAdminStats: jest.fn(),
 }))
+
+jest.mock('@/lib/registration-generation-stats', () => ({
+  getRegistrationGenerationStats: jest.fn(),
+}))
+
+const mockTrend = jest.mocked(getRegistrationGenerationStats)
+const trendRequest = () => new Request('http://localhost/api/admin/stats?view=trend')
 
 const mockVerifyAdminAccess = verifyAdminAccess as jest.MockedFunction<typeof verifyAdminAccess>
 const mockGetAdminStats = getAdminStats as jest.MockedFunction<typeof getAdminStats>
@@ -131,6 +140,90 @@ describe('Admin API routes (/api/admin/access and /api/admin/stats)', () => {
       'todayDate',
       'utcOffset',
     ])
+  })
+
+  it.each([
+    ['unauthenticated', 401, 'UNAUTHENTICATED'],
+    ['forbidden', 403, 'FORBIDDEN'],
+    ['unavailable', 503, 'UNAVAILABLE'],
+  ] as const)('does not query either aggregate on a trend request when %s', async (status, code, error) => {
+    mockVerifyAdminAccess.mockResolvedValue({ status })
+    const response = await getAdminStatsRoute(trendRequest())
+    expect(response.status).toBe(code)
+    assertPrivateNoStoreHeaders(response)
+    expect(await response.json()).toEqual({ error })
+    expect(mockTrend).not.toHaveBeenCalled()
+    expect(mockGetAdminStats).not.toHaveBeenCalled()
+  })
+
+  it('uses one authorized trend read and projects only necessary aggregate fields', async () => {
+    mockVerifyAdminAccess.mockResolvedValue({ status: 'authorized' })
+    const { days, last7Days, last30Days, ...metadata } = sampleTrend()
+    const privateMarker = 'SYNTHETIC_PRIVATE_MARKER'
+    const bounds = { startAt: 'unused test boundary', endAtExclusive: 'unused test boundary' }
+    const sourceDays = days.map(day => ({ ...day, ...bounds }))
+    const source = {
+      ...metadata,
+      session: privateMarker,
+      last7Days: { ...last7Days, ...bounds, days: sourceDays.slice(-7) },
+      last30Days: {
+        ...last30Days, ...bounds,
+        days: sourceDays.map(day => day.status === 'observed'
+          ? { ...day, userId: privateMarker, metrics: { ...day.metrics, email: privateMarker } }
+          : day),
+      },
+    } satisfies StatsResult & { session: string }
+    mockTrend.mockImplementationOnce(async () => {
+      expect(mockVerifyAdminAccess).toHaveBeenCalledTimes(1)
+      return source
+    })
+    const response = await getAdminStatsRoute(trendRequest())
+    expect(response.status).toBe(200)
+    assertPrivateNoStoreHeaders(response)
+    expect(await response.json()).toEqual(sampleTrend())
+    expect(mockTrend).toHaveBeenCalledTimes(1)
+    expect(mockTrend).toHaveBeenCalledWith()
+    expect(mockGetAdminStats).not.toHaveBeenCalled()
+  })
+
+  it.each(['', '?view=Trend', '?view=trend&view=trend'])('keeps the default route contract for query %s', async query => {
+    mockVerifyAdminAccess.mockResolvedValue({ status: 'authorized' })
+    await getAdminStatsRoute(new Request(`http://localhost/api/admin/stats${query}`))
+    expect(mockGetAdminStats).toHaveBeenCalledTimes(1)
+    expect(mockTrend).not.toHaveBeenCalled()
+  })
+
+  it('returns a private generic 503 for invalid, failed, and thrown trend results', async () => {
+    mockVerifyAdminAccess.mockResolvedValue({ status: 'authorized' })
+    mockTrend.mockResolvedValueOnce({ status: 'query_failed' })
+      .mockResolvedValueOnce({ status: 'invalid_input' })
+      .mockRejectedValueOnce(new Error('SYNTHETIC_PRIVATE_MARKER'))
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const response = await getAdminStatsRoute(trendRequest())
+      expect(response.status).toBe(503)
+      expect(await response.json()).toEqual({ error: 'UNAVAILABLE' })
+      assertPrivateNoStoreHeaders(response)
+    }
+    expect(mockGetAdminStats).not.toHaveBeenCalled()
+  })
+
+  it.each(inconsistentTrendCases)('rejects a trend with %s using a private generic 503', async (_, patch) => {
+    mockVerifyAdminAccess.mockResolvedValue({ status: 'authorized' })
+    const { days, last7Days, last30Days, ...metadata } = { ...sampleTrend(), ...patch }
+    const bounds = { startAt: 'unused test boundary', endAtExclusive: 'unused test boundary' }
+    const sourceDays = days.map(day => ({ ...day, ...bounds }))
+    mockTrend.mockResolvedValueOnce({
+      ...metadata,
+      last7Days: { ...last7Days, ...bounds, days: sourceDays.slice(-7) },
+      last30Days: { ...last30Days, ...bounds, days: sourceDays },
+    })
+
+    const response = await getAdminStatsRoute(trendRequest())
+    expect(response.status).toBe(503)
+    assertPrivateNoStoreHeaders(response)
+    expect(await response.json()).toEqual({ error: 'UNAVAILABLE' })
+    expect(mockTrend).toHaveBeenCalledTimes(1)
+    expect(mockGetAdminStats).not.toHaveBeenCalled()
   })
 
   it('returns 503 UNAVAILABLE without partial metrics or sensitive error leaks when aggregation throws', async () => {
