@@ -5,8 +5,10 @@
  * 验证所有必要的配置、依赖、旧域名零引用与旧品牌零残留守卫是否就绪
  */
 
+/* eslint-disable @typescript-eslint/no-require-imports -- This CLI is shared with CommonJS tests. */
 const fs = require('fs');
 const path = require('path');
+/* eslint-enable @typescript-eslint/no-require-imports */
 
 const SKIP_DIRS = new Set(['.git', 'node_modules', '.next', 'coverage', '.vercel']);
 const BINARY_EXTENSIONS = new Set([
@@ -30,6 +32,9 @@ const FORBIDDEN_DOMAIN = [LEGACY_BRAND, 'app'].join('.');
 const LEGACY_REPO_TOKEN = ['iam', 'here'].join('');
 const ALLOWED_PERSISTENCE_KEY = [LEGACY_REPO_TOKEN, 'recentLocations.v1'].join('.');
 const ALLOWED_PERSISTENCE_FILE = 'src/components/ui/map-selector.tsx';
+// This project name is part of the fixed server-side Vercel request contract.
+const ANALYTICS_QUERY_FILE = 'src/lib/vercel-website-visits.ts';
+const ANALYTICS_PROJECT_DECLARATION = `const PROJECT_ID = '${LEGACY_REPO_TOKEN}'`;
 
 function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -160,10 +165,14 @@ function findLegacyBrandViolations(root) {
 
 function hasRuntimeLegacyRepoLeak(relPath, text) {
   const normalizedPath = String(relPath || '').split(path.sep).join('/');
-  const inspectedText =
-    normalizedPath === ALLOWED_PERSISTENCE_FILE
-      ? text.split(ALLOWED_PERSISTENCE_KEY).join('')
-      : text;
+  let inspectedText = text;
+  if (normalizedPath === ALLOWED_PERSISTENCE_FILE) {
+    inspectedText = text.split(ALLOWED_PERSISTENCE_KEY).join('');
+  }
+  if (normalizedPath === ANALYTICS_QUERY_FILE) {
+    const declaration = new RegExp(`^${escapeRegex(ANALYTICS_PROJECT_DECLARATION)}$`, 'm');
+    inspectedText = text.replace(declaration, '');
+  }
   return LEGACY_REPO_RE.test(inspectedText);
 }
 
