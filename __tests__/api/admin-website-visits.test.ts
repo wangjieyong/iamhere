@@ -154,6 +154,32 @@ it.each([
   expect(fetch).not.toHaveBeenCalled()
 })
 
+it('accepts seven complete UTC days without a groupBy echo and keeps whole-window visitors', async () => {
+  const sample = fixtures()
+  Reflect.deleteProperty(sample.aggregate.query, 'groupBy')
+  Object.assign(sample.aggregate.data[0], { pageviews: 0, visitors: 0 })
+  sample.count.data.pageviews = 60
+  respond(sample)
+  const response = await GET(request())
+  expect(response.status).toBe(200)
+  expectPrivate(response)
+  expect(await response.json()).toEqual({
+    since: dates[0], until: dates[6], total: { pageviews: 60, visitors: 23 },
+    days: dates.map((date, i) => ({ date, pageviews: i ? 10 : 0, visitors: i ? 5 : 0 })),
+  })
+  expect(fetch).toHaveBeenCalledTimes(2)
+})
+
+it.each([
+  { groupBy: null }, { groupBy: 'day' }, { groupBy: {} }, { groupBy: false },
+  { groupBy: [] }, { groupBy: ['hour'] }, { groupBy: ['day', 'country'] },
+])('rejects an explicit invalid groupBy echo %j', async override => {
+  const sample = fixtures()
+  Object.assign(sample.aggregate.query, override)
+  respond(sample)
+  await error(502, 'INVALID_DATA')
+})
+
 it.each([
   ['wrong count start', (x) => { x.count.query.since = '2026-11-23' }],
   ['wrong count date end', (x) => { x.count.query.until = '2026-12-01' }],
@@ -166,7 +192,6 @@ it.each([
   ['missing boundary', (x) => { Object.assign(x.count.query, { since: undefined }) }],
   ['unknown version', (x) => { x.aggregate.version = 2 }],
   ['extra count filter', (x) => { Object.assign(x.count.query, { filter: "requestPath eq '/'" }) }],
-  ['wrong grouping', (x) => { x.aggregate.query.groupBy = ['hour'] }],
   ['otherwise valid preview filter', (x) => { x.aggregate.query.filter = "environment eq 'preview'" }],
   ['conflicting environment in count', (x) => { Object.assign(x.count.data, { environment: 'preview' }) }],
   ['conflicting environment in a bucket', (x) => { Object.assign(x.aggregate.data[0], { environment: 'preview' }) }],
@@ -178,10 +203,13 @@ it.each([
   ['PV mismatch', (x) => { x.count.data.pageviews += 1 }],
   ['PV overflow', (x) => { x.aggregate.data[0].pageviews = Number.MAX_SAFE_INTEGER }],
 ] satisfies Array<[string, (x: ReturnType<typeof fixtures>) => void]>)('rejects %s', async (_name, corrupt) => {
-  const sample = fixtures()
-  corrupt(sample)
-  respond(sample)
-  await error(502, 'INVALID_DATA')
+  for (const omitEcho of [false, true]) {
+    const sample = fixtures()
+    if (omitEcho) Reflect.deleteProperty(sample.aggregate.query, 'groupBy')
+    corrupt(sample)
+    respond(sample)
+    await error(502, 'INVALID_DATA')
+  }
 })
 
 it.each([undefined, null, '10', -1, false, 0.5, Infinity, Number.MAX_SAFE_INTEGER + 1])(

@@ -53,7 +53,9 @@ function parseCount(value: unknown, window: Window) {
 function parseDays(value: unknown, window: Window) {
   const { query, data } = queryForWindow(value, window)
   if (
-    !Array.isArray(query.groupBy) || query.groupBy.length !== 1 || query.groupBy[0] !== 'day' ||
+    // Vercel can omit the by=day echo. The seven UTC buckets are still validated below.
+    (Object.hasOwn(query, 'groupBy') &&
+      (!Array.isArray(query.groupBy) || query.groupBy.length !== 1 || query.groupBy[0] !== 'day')) ||
     (query.filter != null && query.filter !== PRODUCTION_FILTER)
   ) {
     throw new QueryError('INVALID_DATA')
