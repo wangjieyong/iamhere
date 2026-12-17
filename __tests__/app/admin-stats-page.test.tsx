@@ -1,5 +1,5 @@
 import { Profiler } from 'react'
-import { render, screen, waitFor, fireEvent, act } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react'
 import { useSession } from 'next-auth/react'
 import { useRouter, redirect, notFound } from 'next/navigation'
 import { useTranslation } from '@/hooks/use-translation'
@@ -13,6 +13,7 @@ import AdminStatsPage, {
 } from '@/app/settings/admin/page'
 import { AdminStats } from '@/app/settings/admin/AdminStats'
 import SettingsPage from '@/app/settings/page'
+import { addGap, inconsistentTrendCases, sampleTrend } from '../fixtures/admin-stats-trend'
 
 jest.mock('next-auth/react', () => ({
   useSession: jest.fn(),
@@ -53,16 +54,7 @@ function setupLocale(locale: Locale) {
   })
 }
 
-const SAMPLE_STATS = {
-  today: { newUsers: 2, successfulGenerations: 5 },
-  last7Days: { newUsers: 4, successfulGenerations: 12 },
-  timeZone: 'Asia/Shanghai',
-  utcOffset: 'UTC+08:00',
-  todayDate: '2026-12-16',
-  last7DaysStartDate: '2026-12-10',
-  last7DaysEndDate: '2026-12-16',
-  generatedAt: '2026-12-16T04:00:00.000Z',
-}
+const SAMPLE_STATS = sampleTrend()
 
 describe('AdminStatsPage server guard (/settings/admin)', () => {
   const originalFetch = global.fetch
@@ -191,15 +183,91 @@ describe('AdminStats client view (AC-1 & AC-2)', () => {
     expect(screen.getByText(/deleting an image does not reduce/i)).toBeInTheDocument()
   })
 
+  it('switches complete windows using the original request, with dates and exact daily and window values', async () => {
+    setupLocale('zh')
+    ;(global.fetch as jest.Mock).mockResolvedValue({ status: 200, json: async () => SAMPLE_STATS })
+    render(<AdminStats />)
+
+    const table = await screen.findByRole('table', { name: '逐日趋势' })
+    const dateRows = () => within(table).getAllByRole('rowheader')
+    expect(dateRows()).toHaveLength(7)
+    expect(dateRows()[0]).toHaveTextContent('2026-12-10')
+    expect(dateRows()[6]).toHaveTextContent('2026-12-16今日未完')
+    expect(screen.getByText('2026-12-16 12:00:00')).toBeInTheDocument()
+    expect(screen.getByText(/历史覆盖未经核实/)).toBeInTheDocument()
+    expect(screen.getByTestId('admin-stats-window-metrics')).toHaveTextContent('12 ÷ 4')
+    expect(within(table).getByText('2.5')).toBeInTheDocument()
+    expect(global.fetch).toHaveBeenCalledWith('/api/admin/stats?view=trend', {
+      method: 'GET', cache: 'no-store', credentials: 'same-origin', signal: expect.any(AbortSignal),
+    })
+
+    const longWindow = screen.getByRole('button', { name: '最近 30 天' })
+    fireEvent.click(longWindow)
+    expect(longWindow).toHaveAttribute('aria-pressed', 'true')
+    expect(dateRows()).toHaveLength(30)
+    expect(dateRows()[0]).toHaveTextContent('2026-11-17')
+    expect(screen.getByTestId('admin-stats-window-metrics')).toHaveTextContent('13 ÷ 5')
+    expect(screen.getByTestId('metric-last7days-successful-generations')).toHaveTextContent('12')
+    expect(screen.getByTestId('admin-stats-stock')).toHaveTextContent('6')
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['2026-12-01', '2026-12-12', '2026-12-16'])('marks a gap on %s without zeroing unaffected periods', async date => {
+    setupLocale('zh')
+    const trend = addGap(SAMPLE_STATS, date)
+    ;(global.fetch as jest.Mock).mockResolvedValue({ status: 200, json: async () => trend })
+    render(<AdminStats />)
+    const metric = await screen.findByTestId('metric-last7days-successful-generations')
+    expect(metric).toHaveTextContent(date === '2026-12-01' ? '12' : '历史缺口')
+    expect(screen.getByTestId('metric-today-successful-generations')).toHaveTextContent(date === '2026-12-16' ? '历史缺口' : '5')
+    fireEvent.click(screen.getByRole('button', { name: '最近 30 天' }))
+    expect(screen.getByText('区间含历史缺口，汇总不可用。')).toBeInTheDocument()
+    expect(screen.queryByTestId('admin-stats-window-metrics')).not.toBeInTheDocument()
+    const table = screen.getByRole('table', { name: '逐日趋势' })
+    expect(within(table).getByRole('row', { name: new RegExp(`${date}.*历史缺口`) })).toBeInTheDocument()
+    expect(screen.getByTestId('admin-stats-stock')).toHaveTextContent('6')
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['HTTP 503', { status: 503 }],
+    ...inconsistentTrendCases.map(([description, patch]) => [description, {
+      status: 200, json: async () => ({ ...SAMPLE_STATS, ...patch }),
+    }] as const),
+  ] as const)('clears the whole snapshot on %s and replaces it on retry', async (_, response) => {
+    setupLocale('zh')
+    ;(global.fetch as jest.Mock)
+      .mockResolvedValueOnce({ status: 200, json: async () => SAMPLE_STATS })
+      .mockResolvedValueOnce(response)
+      .mockResolvedValueOnce({
+        status: 200, json: async () => ({ ...sampleTrend(true), asOf: '2026-12-16T05:00:00.000Z' }),
+      })
+    render(<AdminStats />)
+    await screen.findByTestId('admin-stats-stock')
+    fireEvent.click(screen.getByRole('button', { name: '最近 30 天' }))
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }))
+    expect(screen.queryByTestId('admin-stats-stock')).not.toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: '逐日趋势' })).not.toBeInTheDocument()
+    await screen.findByRole('alert')
+    expect(screen.queryAllByTestId(/^metric-(today|last7days)-/)).toHaveLength(0)
+    expect(screen.queryByTestId('admin-stats-stock')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('admin-stats-window-metrics')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('admin-stats-timezone')).not.toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: '逐日趋势' })).not.toBeInTheDocument()
+    expect(screen.queryByText('2026-12-16 12:00:00')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    expect(await screen.findByTestId('admin-stats-stock')).toHaveTextContent('0')
+    expect(within(screen.getByTestId('admin-stats-window-metrics')).getByText('无样本')).toBeInTheDocument()
+    expect(screen.getByText('2026-12-16 13:00:00')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '最近 30 天' })).toHaveAttribute('aria-pressed', 'true')
+    expect(global.fetch).toHaveBeenCalledTimes(3)
+  })
+
   it('renders four explicit zeros with empty-period notice when database has no matching records', async () => {
     setupLocale('zh')
     ;(global.fetch as jest.Mock).mockResolvedValue({
       status: 200,
-      json: async () => ({
-        ...SAMPLE_STATS,
-        today: { newUsers: 0, successfulGenerations: 0 },
-        last7Days: { newUsers: 0, successfulGenerations: 0 },
-      }),
+      json: async () => sampleTrend(true),
     })
 
     render(<AdminStats />)
@@ -250,6 +318,11 @@ describe('AdminStats client view (AC-1 & AC-2)', () => {
 
     render(<AdminStats />)
     expect(await screen.findByTestId('metric-today-new-users')).toHaveTextContent('2')
+
+    act(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })))
+    expect(screen.queryByTestId('admin-stats-stock')).not.toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: '逐日趋势' })).not.toBeInTheDocument()
+    expect(global.fetch).toHaveBeenCalledTimes(1)
 
     // Simulate browser back/forward cache restoration -> re-fetches and handles 403
     const persistedEvent = new Event('pageshow') as PageTransitionEvent
