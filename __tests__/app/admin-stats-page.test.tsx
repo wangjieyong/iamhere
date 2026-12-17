@@ -1,6 +1,6 @@
 import { Profiler } from 'react'
 import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react'
-import { useSession } from 'next-auth/react'
+import { getSession, useSession } from 'next-auth/react'
 import { useRouter, redirect, notFound } from 'next/navigation'
 import { useTranslation } from '@/hooks/use-translation'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -17,6 +17,7 @@ import { addGap, inconsistentTrendCases, sampleTrend } from '../fixtures/admin-s
 
 jest.mock('next-auth/react', () => ({
   useSession: jest.fn(),
+  getSession: jest.fn(),
   signOut: jest.fn(),
 }))
 
@@ -29,6 +30,8 @@ jest.mock('next/navigation', () => ({
     throw new Error('NEXT_NOT_FOUND')
   }),
 }))
+
+jest.mock('@/app/settings/admin/WebsiteVisits', () => ({ WebsiteVisits: () => null }))
 
 jest.mock('@/hooks/use-translation', () => ({ useTranslation: jest.fn() }))
 jest.mock('@/components/ui/confirm-dialog', () => ({ useConfirmDialog: jest.fn() }))
@@ -324,6 +327,7 @@ describe('AdminStats client view (AC-1 & AC-2)', () => {
     expect(screen.queryByRole('table', { name: '逐日趋势' })).not.toBeInTheDocument()
     expect(global.fetch).toHaveBeenCalledTimes(1)
 
+    jest.mocked(getSession).mockResolvedValueOnce(mockUseSession().data)
     // Simulate browser back/forward cache restoration -> re-fetches and handles 403
     const persistedEvent = new Event('pageshow') as PageTransitionEvent
     Object.defineProperty(persistedEvent, 'persisted', { value: true })

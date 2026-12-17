@@ -1,7 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { flushSync } from 'react-dom'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useSession } from 'next-auth/react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -12,8 +11,10 @@ import { useTranslation } from '@/hooks/use-translation'
 import type { AdminStatsSummary } from '@/lib/admin-stats'
 import { isAdminStatsTrend, localSnapshotTime, type AdminStatsTrend as Trend } from '@/lib/admin-stats-trend'
 import { AdminStatsTrend, type WindowLength } from './AdminStatsTrend'
+import { WebsiteVisits } from './WebsiteVisits'
+import { adminUserId, useAdminSessionGate } from './useAdminSessionGate'
 
-type LoadState = 'loading' | 'ready' | 'error' | 'denied'
+type LoadState = 'loading' | 'ready' | 'error'
 
 interface ScopedAdminStatsState {
   ownerUserId: string
@@ -53,11 +54,51 @@ export function isValidAdminStatsSummary(payload: unknown): payload is AdminStat
   )
 }
 
-function AdminStatsSessionBody({ sessionUserId }: { sessionUserId: string }) {
-  const router = useRouter()
+function AdminStatsSession({ sessionUserId, expires }: { sessionUserId: string; expires: string }) {
   const { t } = useTranslation()
-
+  const { gate, deny, retry } = useAdminSessionGate(sessionUserId, expires)
   const [windowLength, setWindowLength] = useState<WindowLength>(7)
+
+  if (gate === 'denied') return null
+  if (gate !== 'active') {
+    return (
+      <Card>
+        <CardContent className="space-y-2 p-4 text-sm sm:p-6">
+          {gate === 'error' ? (
+            <>
+              <p role="alert">{t('adminStats.unavailableTitle')}</p>
+              <Button variant="outline" size="sm" type="button" onClick={retry}>
+                {t('adminStats.retry')}
+              </Button>
+            </>
+          ) : <p role="status">{t('adminStats.loading')}</p>}
+        </CardContent>
+      </Card>
+    )
+  }
+
+  return (
+    <>
+      <AdminStatsSessionBody
+        sessionUserId={sessionUserId}
+        windowLength={windowLength}
+        onWindowChange={setWindowLength}
+        onDenied={deny}
+      />
+      <WebsiteVisits onDenied={deny} />
+    </>
+  )
+}
+
+function AdminStatsSessionBody({
+  sessionUserId, windowLength, onWindowChange, onDenied,
+}: {
+  sessionUserId: string
+  windowLength: WindowLength
+  onWindowChange: (value: WindowLength) => void
+  onDenied: (status: 401 | 403) => void
+}) {
+  const { t } = useTranslation()
   const [scopedState, setScopedState] = useState<ScopedAdminStatsState>(() => ({
     ownerUserId: sessionUserId,
     loadState: 'loading',
@@ -106,23 +147,8 @@ function AdminStatsSessionBody({ sessionUserId }: { sessionUserId: string }) {
           return
         }
 
-        if (response.status === 401) {
-          setScopedState({
-            ownerUserId: expectedUserId,
-            loadState: 'denied',
-            stats: null,
-          })
-          router.replace('/auth/signin?callbackUrl=%2Fsettings%2Fadmin')
-          return
-        }
-
-        if (response.status === 403) {
-          setScopedState({
-            ownerUserId: expectedUserId,
-            loadState: 'denied',
-            stats: null,
-          })
-          router.replace('/settings')
+        if (response.status === 401 || response.status === 403) {
+          onDenied(response.status)
           return
         }
 
@@ -177,36 +203,15 @@ function AdminStatsSessionBody({ sessionUserId }: { sessionUserId: string }) {
         }
       }
     },
-    [abortInFlight, router]
+    [abortInFlight, onDenied]
   )
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     void loadStats(sessionUserId)
 
     return () => {
       requestIdRef.current += 1
       abortInFlight()
-    }
-  }, [sessionUserId, loadStats, abortInFlight])
-
-  useEffect(() => {
-    const handlePageHide = (event: PageTransitionEvent) => {
-      if (!event.persisted) return
-      requestIdRef.current += 1
-      abortInFlight()
-      // Remove metrics before the browser can retain this DOM for restoration.
-      flushSync(() => setScopedState({ ownerUserId: sessionUserId, loadState: 'loading', stats: null }))
-    }
-    const handlePageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) {
-        void loadStats(sessionUserId)
-      }
-    }
-    window.addEventListener('pagehide', handlePageHide)
-    window.addEventListener('pageshow', handlePageShow)
-    return () => {
-      window.removeEventListener('pagehide', handlePageHide)
-      window.removeEventListener('pageshow', handlePageShow)
     }
   }, [sessionUserId, loadStats, abortInFlight])
 
@@ -272,7 +277,7 @@ function AdminStatsSessionBody({ sessionUserId }: { sessionUserId: string }) {
       {loadState === 'ready' && stats && (
         <>
           <AdminStatsOverview stats={stats} />
-          <AdminStatsTrend stats={stats} windowLength={windowLength} onWindowChange={setWindowLength} />
+          <AdminStatsTrend stats={stats} windowLength={windowLength} onWindowChange={onWindowChange} />
 
           <Card>
             <CardHeader>
@@ -368,13 +373,7 @@ export function AdminStats() {
   const router = useRouter()
   const { t } = useTranslation()
 
-  const rawSessionUserId = (session?.user as { id?: unknown } | undefined)?.id
-  const sessionUserId =
-    status === 'authenticated' &&
-    typeof rawSessionUserId === 'string' &&
-    rawSessionUserId.trim().length > 0
-      ? rawSessionUserId.trim()
-      : null
+  const sessionUserId = status === 'authenticated' ? adminUserId(session?.user) : null
 
   useEffect(() => {
     if (status === 'loading') {
@@ -415,7 +414,7 @@ export function AdminStats() {
 
       <main className="container mx-auto px-4 py-8 max-w-4xl space-y-6">
         {status === 'authenticated' && sessionUserId ? (
-          <AdminStatsSessionBody key={sessionUserId} sessionUserId={sessionUserId} />
+          <AdminStatsSession key={sessionUserId} sessionUserId={sessionUserId} expires={session?.expires ?? ''} />
         ) : (
           <>
             <div className="flex flex-wrap items-center justify-between gap-3">

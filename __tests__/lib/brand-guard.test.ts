@@ -74,7 +74,7 @@ describe('SnapThere brand consistency & static regression guards', () => {
     expect(preDeployCheck.findLegacyBrandViolations(REPO_ROOT)).toEqual([]);
   });
 
-  it('Rule B: reports zero runtime legacy repository identifier leaks outside the exact persistence key whitelist', () => {
+  it('Rule B: reports zero runtime legacy repository identifier leaks outside the exact persistence and analytics declarations', () => {
     expect(preDeployCheck.findRuntimeLegacyRepoViolations(REPO_ROOT)).toEqual([]);
   });
 
@@ -99,6 +99,14 @@ describe('SnapThere brand consistency & static regression guards', () => {
         `const key = '${PERSISTENCE_KEY}';`
       )
     ).toBe(true);
+  });
+
+  it('allows one fixed Vercel project declaration in the analytics server adapter only', () => {
+    const adapter = 'src/lib/vercel-website-visits.ts';
+    const declaration = `const PROJECT_ID = '${LEGACY_REPO}'`;
+    expect(preDeployCheck.hasRuntimeLegacyRepoLeak(adapter, declaration)).toBe(false);
+    expect(preDeployCheck.hasRuntimeLegacyRepoLeak(adapter, declaration + '\n' + declaration)).toBe(true);
+    expect(preDeployCheck.hasRuntimeLegacyRepoLeak('src/app/page.tsx', declaration)).toBe(true);
   });
 
   it('preserves the localStorage persistence key in map-selector.tsx without renaming', () => {
