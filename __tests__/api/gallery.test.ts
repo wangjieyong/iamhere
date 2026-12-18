@@ -9,11 +9,11 @@ jest.mock('@/lib/auth', () => ({ authOptions: {} }))
 jest.mock('next-auth/next', () => ({ getServerSession: jest.fn() }))
 jest.mock('@/lib/prisma', () => ({ prisma: {
   user: { findUnique: jest.fn() },
-  generatedImage: { findMany: jest.fn(), count: jest.fn() },
+  $queryRaw: jest.fn(), generatedImage: { count: jest.fn() },
 } }))
 
 const user = prisma.user.findUnique as jest.Mock
-const images = prisma.generatedImage.findMany as jest.Mock
+const images = prisma.$queryRaw as jest.Mock
 const count = prisma.generatedImage.count as jest.Mock
 const session = getServerSession as jest.Mock
 const call = (query = '') => GET(new NextRequest(`http://localhost/api/gallery${query}`))
@@ -37,7 +37,11 @@ test('requires a live account before fetching a gallery or accepting HEAD', asyn
 })
 
 test('projects lightweight owner-scoped rows, stable pagination and only private image paths', async () => {
-  images.mockResolvedValue([{ id: 'photo-1', prompt: 'synthetic', location: 'Test City', createdAt: '2026-01-01' }])
+  images.mockResolvedValue([
+    { id: 'photo-1', prompt: 'synthetic', location: 'Test City', createdAt: '2026-01-01', historicalPlaceholder: false },
+    { id: 'record-1', prompt: 'fixture prompt', location: 'fixture place', locationLat: 40, createdAt: '2025-01-01',
+      historicalPlaceholder: true },
+  ])
   count.mockResolvedValue(30)
   const response = await call('?page=2&limit=10')
   expect(response.headers.get('cache-control')).toContain('no-store')
@@ -45,13 +49,13 @@ test('projects lightweight owner-scoped rows, stable pagination and only private
     images: [{
       id: 'photo-1', prompt: 'synthetic', location: 'Test City', createdAt: '2026-01-01',
       imageUrl: '/api/gallery/photo-1/image?v=2', thumbnailUrl: '/api/gallery/photo-1/image?v=2&w=480',
-    }],
+    }, { id: 'record-1', createdAt: '2025-01-01', status: 'historical-placeholder' }],
     page: 2, limit: 10, total: 30, totalPages: 3, hasMore: true,
   })
-  expect(images).toHaveBeenCalledWith({
-    where: { userId: 'owner' }, skip: 10, take: 10, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    select: { id: true, prompt: true, location: true, locationLat: true, locationLng: true, createdAt: true },
-  })
+  const [sql, classification, owner, limit, offset] = images.mock.calls[0]
+  expect(sql.join('?')).toMatch(/WHERE "userId" = \?\s+ORDER BY "createdAt" DESC, id DESC\s+LIMIT \? OFFSET \?/)
+  expect(classification.sql).toContain('octet_length("imageUrl") = 50')
+  expect([owner, limit, offset]).toEqual(['owner', 10, 10])
   expect(count).toHaveBeenCalledWith({ where: { userId: 'owner' } })
   expect(await (await call('?page=4&limit=10')).json()).toMatchObject({ hasMore: false })
   expect(await (await call()).json()).toMatchObject({ page: 1, limit: 12 })

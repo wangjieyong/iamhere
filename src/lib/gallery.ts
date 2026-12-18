@@ -11,8 +11,6 @@ export async function activeImageUser() {
   return (await prisma.user.findUnique({ where: { id }, select: { id: true } }))?.id ?? null
 }
 
-export const imageDetailsSelect = { id: true, location: true, createdAt: true } as const
-
 export const privateImageHeaders = {
   'Cache-Control': PRIVATE_IMAGE_CACHE_CONTROL,
   'Vary': 'Cookie',

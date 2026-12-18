@@ -104,7 +104,7 @@ describe('GalleryPage (/gallery)', () => {
 
     expect(await screen.findByText('Paris, France')).toBeInTheDocument()
     expect(screen.queryByTestId('gallery-skeleton')).not.toBeInTheDocument()
-    expect(screen.getByText(/Total\s+25\s+works/i)).toBeInTheDocument()
+    expect(screen.getByText(/Total\s+25\s+records/i)).toBeInTheDocument()
 
     // Grid image uses thumbnailUrl, lazy loading, async decoding, and placeholder transition
     const gridImg = screen.getByAltText('AI Generated Image - Paris, France')
@@ -368,6 +368,48 @@ describe('GalleryPage (/gallery)', () => {
     anchorClickSpy.mockRestore()
   })
 
+  it('keeps a paginated historical record metadata-only and deletes it only after confirmation', async () => {
+    const createdAt = '2025-01-01T00:00:00.000Z'
+    const message = 'Historical record. The original image is unavailable on this site.'
+    const photo = { id: 'normal', location: 'Synthetic Archive', createdAt, imageUrl: '/api/gallery/normal/image' }
+    const row = { id: 'record', createdAt, status: 'historical-placeholder' }
+    let deleted = false
+    mockFetch.mockImplementation(async (url, options) => {
+      if (options?.method === 'DELETE') {
+        deleted = true
+        return createJsonResponse({ success: true, cleanupStatus: 'complete' })
+      }
+      if (url.includes('page=2')) return createJsonResponse({ images: [row], page: 2, total: 2, hasMore: false })
+      return createJsonResponse({ images: [photo], page: 1, total: deleted ? 1 : 2, hasMore: !deleted })
+    })
+
+    render(<GalleryPage />)
+    await screen.findByText(photo.location)
+    fireEvent.click(screen.getByRole('button', { name: 'Load More' }))
+    const cardButton = await screen.findByRole('button', { name: message })
+    const card = cardButton.closest('.group') as HTMLElement
+    expect(within(card).queryByRole('img')).not.toBeInTheDocument()
+    expect(within(card).queryByRole('button', { name: /download|retry/i })).not.toBeInTheDocument()
+    expect(screen.getByText(/Total\s+2\s+records/i)).toBeInTheDocument()
+    fireEvent.click(cardButton)
+    const modal = screen.getByTestId('gallery-detail-modal')
+    expect(within(modal).getByText(message)).toBeInTheDocument()
+    expect(within(modal).queryByRole('img')).not.toBeInTheDocument()
+    expect(within(modal).queryByRole('button', { name: /download|retry/i })).not.toBeInTheDocument()
+    fireEvent.click(within(modal).getByRole('button', { name: 'Close' }))
+    const remove = within(card).getByRole('button', { name: 'Delete' })
+    fireEvent.click(remove)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(mockFetch.mock.calls.some(([, options]) => options?.method === 'DELETE')).toBe(false)
+    expect(cardButton).toBeInTheDocument()
+    fireEvent.click(remove)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })
+      .find(button => button.textContent?.trim() === 'Delete')!)
+    await waitFor(() => expect(cardButton).not.toBeInTheDocument())
+    expect(mockFetch).toHaveBeenCalledWith('/api/gallery/record', expect.objectContaining({ method: 'DELETE' }))
+    expect(await screen.findByText(photo.location)).toBeInTheDocument()
+  })
+
   it('never shows [object Object] on structured delete error and decrements total on successful delete', async () => {
     mockFetch.mockResolvedValueOnce(
       createJsonResponse({
@@ -404,7 +446,7 @@ describe('GalleryPage (/gallery)', () => {
     render(<GalleryPage />)
     expect(await screen.findByText('Santorini')).toBeInTheDocument()
     expect(screen.getByText('Athens')).toBeInTheDocument()
-    expect(screen.getByText(/Total\s+5\s+works/i)).toBeInTheDocument()
+    expect(screen.getByText(/Total\s+5\s+records/i)).toBeInTheDocument()
 
     // 1. Delete fails with structured error object { code, message }
     mockFetch.mockResolvedValueOnce(
@@ -431,7 +473,7 @@ describe('GalleryPage (/gallery)', () => {
     })
     expect(alertSpy.mock.calls.flat().join(' ')).not.toContain('[object Object]')
     expect(screen.getByText('Santorini')).toBeInTheDocument()
-    expect(screen.getByText(/Total\s+5\s+works/i)).toBeInTheDocument()
+    expect(screen.getByText(/Total\s+5\s+records/i)).toBeInTheDocument()
 
     // 2. Delete succeeds -> removes Santorini card and decrements total from 5 to 4
     mockFetch.mockResolvedValueOnce(
@@ -454,7 +496,7 @@ describe('GalleryPage (/gallery)', () => {
       expect(screen.queryByText('Santorini')).not.toBeInTheDocument()
     })
     expect(await screen.findByText('Athens')).toBeInTheDocument()
-    expect(screen.getByText(/Total\s+4\s+works/i)).toBeInTheDocument()
+    expect(screen.getByText(/Total\s+4\s+records/i)).toBeInTheDocument()
   })
 
   it('displays portrait, square, landscape, and legacy images with object-contain (no crop/zoom), visible card actions, bounded detail modal, and original downloads', async () => {

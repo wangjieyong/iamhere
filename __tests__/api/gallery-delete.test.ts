@@ -13,10 +13,13 @@ jest.mock('@/lib/auth', () => ({ authOptions: {} }))
 jest.mock('@/lib/image-file-tasks', () => ({
   imageCleanupStatus: jest.fn(), lockImageOwner: jest.fn(), revokeImageFiles: jest.fn(),
 }))
-jest.mock('@/lib/prisma', () => ({ prisma: { $transaction: jest.fn(), generatedImage: { findFirst: jest.fn() } } }))
+jest.mock('@/lib/prisma', () => ({ prisma: {
+  $transaction: jest.fn(), $queryRaw: jest.fn(), generatedImage: { findFirst: jest.fn() },
+} }))
 
 const user = activeImageUser as jest.Mock
 const lookup = prisma.generatedImage.findFirst as jest.Mock
+const details = prisma.$queryRaw as jest.Mock
 const lock = lockImageOwner as jest.Mock
 const cleanup = imageCleanupStatus as jest.Mock
 const revoke = revokeImageFiles as jest.Mock
@@ -30,6 +33,7 @@ beforeEach(() => {
   jest.resetAllMocks()
   user.mockResolvedValue('owner')
   lookup.mockResolvedValue({ id: 'image' })
+  details.mockResolvedValue([])
   lock.mockResolvedValue(true)
   revoke.mockResolvedValue(['cleanup-1'])
   cleanup.mockResolvedValue('complete')
@@ -55,6 +59,21 @@ test('refuses missing and non-owner images and cross-origin mutations', async ()
   expect((await DELETE(new Request(request, { headers: { origin: 'http://other.example.test' } }), props)).status).toBe(403)
   expect(revoke).not.toHaveBeenCalled()
   expect(cleanup).not.toHaveBeenCalled()
+})
+
+test('owner-only detail exposes the placeholder status and date without private source fields', async () => {
+  details.mockResolvedValueOnce([{
+    id: 'image', location: 'fixture place', createdAt: '2025-01-01', historicalPlaceholder: true,
+  }])
+  const response = await GET(request, props)
+  expect(await response.json()).toEqual({ id: 'image', createdAt: '2025-01-01', status: 'historical-placeholder' })
+  expect(response.headers.get('cache-control')).toContain('no-store')
+  const [sql, , id, owner] = details.mock.calls[0]
+  expect(sql.join('?')).toContain('WHERE id = ? AND "userId" = ?')
+  expect([id, owner]).toEqual(['image', 'owner'])
+  user.mockResolvedValueOnce(null)
+  expect((await GET(request, props)).status).toBe(401)
+  expect(details).toHaveBeenCalledTimes(1)
 })
 
 test('aborts deletion before revocation when tasks cannot be persisted', async () => {

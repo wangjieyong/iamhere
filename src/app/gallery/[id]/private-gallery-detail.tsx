@@ -5,7 +5,10 @@ import Link from 'next/link'
 import { useTranslation } from '@/hooks/use-translation'
 import { PrivateImageSession } from '@/hooks/private-image-session'
 
-type ImageDetail = { id: string; location: string; createdAt: string; imageUrl: string }
+type ImageDetail = { id: string; createdAt: string } & (
+  { status: 'historical-placeholder' } |
+  { status?: never; location: string; imageUrl: string }
+)
 
 export function PrivateGalleryDetail({ id }: { id: string }) {
   return (
@@ -39,11 +42,19 @@ function Detail({ id, signal }: { id: string; signal: AbortSignal }) {
       {failed && <p role="alert">{t('gallery.imageNotFound')}</p>}
       {image && (
         <article className="mt-6 space-y-3">
-          {/* eslint-disable-next-line @next/next/no-img-element -- this request must carry the current session */}
-          <img src={image.imageUrl} alt={t('gallery.aiGeneratedImage')} className="w-full rounded-lg border" />
-          <p>{image.location}</p>
+          {image.status === 'historical-placeholder' ? (
+            <p>{t('gallery.historicalPlaceholder')}</p>
+          ) : (
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element -- this request must carry the current session */}
+              <img src={image.imageUrl} alt={t('gallery.aiGeneratedImage')} className="w-full rounded-lg border" />
+              <p>{image.location}</p>
+            </>
+          )}
           <p className="text-sm text-muted-foreground">{new Date(image.createdAt).toLocaleString()}</p>
-          <a href={`${image.imageUrl}&download=1`} className="text-sm hover:text-primary">{t('gallery.download')}</a>
+          {image.status !== 'historical-placeholder' && (
+            <a href={`${image.imageUrl}&download=1`} className="text-sm hover:text-primary">{t('gallery.download')}</a>
+          )}
         </article>
       )}
     </main>

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { ImageFileKind, ImageFileTask, Prisma } from '@prisma/client'
+import { isHistoricalPlaceholder } from './historical-placeholder'
 import { isLegacyUpload, removeLegacyUpload } from './legacy-images'
 import { prisma } from './prisma'
 import { IMAGE_KEY_PREFIX, isImageObjectKey, privateImageStore } from './private-image-storage'
@@ -59,7 +60,8 @@ async function imageFiles(
     id: string; locator: string | null; originalKey: string | null; thumbnailKey: string | null
   }[]>`
     SELECT id, "originalKey", "thumbnailKey",
-      CASE WHEN ltrim("imageUrl", E' \t\n\r\f') ~* '^data:' THEN NULL ELSE "imageUrl" END AS locator
+      CASE WHEN ${isHistoricalPlaceholder} OR ltrim("imageUrl", E' \t\n\r\f') ~* '^data:'
+        THEN NULL ELSE "imageUrl" END AS locator
     FROM "GeneratedImage"
     WHERE "userId" = ${ownerId} AND (${imageId ?? null}::text IS NULL OR id = ${imageId ?? null})
   `

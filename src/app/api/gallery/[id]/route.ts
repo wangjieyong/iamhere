@@ -1,4 +1,5 @@
-import { activeImageUser, imageDetailsSelect, imageError, imageJson, isSameOrigin } from '@/lib/gallery'
+import { activeImageUser, imageError, imageJson, isSameOrigin } from '@/lib/gallery'
+import { isHistoricalPlaceholder } from '@/lib/historical-placeholder'
 import { imageCleanupStatus, lockImageOwner, revokeImageFiles } from '@/lib/image-file-tasks'
 import { prisma } from '@/lib/prisma'
 import { resolveGalleryImageUrls } from '@/lib/utils'
@@ -10,9 +11,17 @@ export async function GET(_request: Request, { params }: Context) {
     const userId = await activeImageUser()
     if (!userId) return imageError(401, 'UNAUTHORIZED')
     const { id } = await params
-    const image = await prisma.generatedImage.findFirst({ where: { id, userId }, select: imageDetailsSelect })
+    const [image] = await prisma.$queryRaw<{
+      id: string; location: string; createdAt: Date; historicalPlaceholder: boolean
+    }[]>`
+      SELECT id, location, "createdAt", ${isHistoricalPlaceholder} AS "historicalPlaceholder"
+      FROM "GeneratedImage" WHERE id = ${id} AND "userId" = ${userId}
+    `
     if (!image) return imageError(404, 'NOT_FOUND')
-    return imageJson({ ...image, imageUrl: resolveGalleryImageUrls(id).imageUrl })
+    const { historicalPlaceholder, ...details } = image
+    return imageJson(historicalPlaceholder
+      ? { id, createdAt: details.createdAt, status: 'historical-placeholder' }
+      : { ...details, imageUrl: resolveGalleryImageUrls(id).imageUrl })
   } catch {
     return imageError(503, 'IMAGE_UNAVAILABLE')
   }

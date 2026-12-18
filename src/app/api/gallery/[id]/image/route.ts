@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import sharp from 'sharp'
 import { GALLERY_CONFIG } from '@/lib/constants'
 import { activeImageUser, imageError, privateImageHeaders } from '@/lib/gallery'
+import { isHistoricalPlaceholder } from '@/lib/historical-placeholder'
 import { readLegacyImage } from '@/lib/legacy-images'
 import { prisma } from '@/lib/prisma'
 import { privateImageStore, type ImageBytes } from '@/lib/private-image-storage'
@@ -58,7 +59,10 @@ export async function GET(request: Request, { params }: Context) {
         if (result.mime !== image.mimeType) return imageError(503, 'IMAGE_UNAVAILABLE')
       }
     } else {
-      const legacy = await prisma.generatedImage.findFirst({ where, select: { imageUrl: true } })
+      const [legacy] = await prisma.$queryRaw<{ imageUrl: string | null }[]>`
+        SELECT CASE WHEN ${isHistoricalPlaceholder} THEN NULL ELSE "imageUrl" END AS "imageUrl"
+        FROM "GeneratedImage" WHERE id = ${id} AND "userId" = ${userId} AND "originalKey" IS NULL
+      `
       if (!legacy?.imageUrl) return imageError(404, 'NOT_FOUND')
       result = await readLegacyImage(legacy.imageUrl)
       if (width !== null) {

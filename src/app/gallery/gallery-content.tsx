@@ -27,8 +27,9 @@ import {
   mergeUniqueById,
 } from "@/lib/utils"
 
-export interface GeneratedImage {
+interface GalleryPhoto {
   id: string
+  status?: never
   imageUrl: string
   thumbnailUrl?: string
   prompt: string
@@ -36,6 +37,12 @@ export interface GeneratedImage {
   locationLat: number | null
   locationLng: number | null
   createdAt: string
+}
+
+type GeneratedImage = GalleryPhoto | {
+  id: string
+  createdAt: string
+  status: 'historical-placeholder'
 }
 
 interface GalleryApiResponse {
@@ -57,7 +64,7 @@ interface GalleryImageCardProps {
   downloadTitle: string
   deleteTitle: string
   onSelect: (image: GeneratedImage) => void
-  onDownload: (image: GeneratedImage) => void
+  onDownload: (image: GalleryPhoto) => void
   onDelete: (image: GeneratedImage) => void
 }
 
@@ -74,7 +81,7 @@ function GalleryImageCard({
   const { t } = useTranslation()
   const [retry, setRetry] = useState(0)
   const [previewUnavailable, setPreviewUnavailable] = useState(false)
-  const source = image.thumbnailUrl || image.imageUrl
+  const source = image.status === 'historical-placeholder' ? '' : image.thumbnailUrl || image.imageUrl
   const displaySrc = retry ? `${source}${source.includes('?') ? '&' : '?'}retry=${retry}` : source
   const [isImageLoaded, setIsImageLoaded] = useState(false)
   const imgRef = useRef<HTMLImageElement | null>(null)
@@ -95,14 +102,18 @@ function GalleryImageCard({
         className="relative aspect-square bg-accent overflow-hidden cursor-pointer flex items-center justify-center"
         onClick={() => onSelect(image)}
       >
-        {!isImageLoaded && !previewUnavailable && (
+        {image.status !== 'historical-placeholder' && !isImageLoaded && !previewUnavailable && (
           <div
             data-testid={`image-placeholder-${image.id}`}
             aria-hidden="true"
             className="absolute inset-0 bg-muted animate-pulse"
           />
         )}
-        {previewUnavailable ? (
+        {image.status === 'historical-placeholder' ? (
+          <button type="button" className="h-full w-full p-4 text-sm">
+            {t("gallery.historicalPlaceholder")}
+          </button>
+        ) : previewUnavailable ? (
           <div className="flex flex-col gap-2 p-4 text-center text-sm">
             <p>{t("gallery.previewUnavailable")}</p>
             <Button size="sm" onClick={event => {
@@ -132,27 +143,31 @@ function GalleryImageCard({
 
       {/* 卡片元信息与常显操作区（避开图片，不依赖 hover） */}
       <div className="p-4">
-        <div className="flex items-start space-x-2 mb-3">
-          <MapPin className="h-4 w-4 text-primary mt-0.5 flex-shrink-0" />
-          <p className="text-sm font-medium truncate">{image.location}</p>
-        </div>
+        {image.status !== 'historical-placeholder' && (
+          <div className="flex items-start space-x-2 mb-3">
+            <MapPin className="h-4 w-4 text-primary mt-0.5 flex-shrink-0" />
+            <p className="text-sm font-medium truncate">{image.location}</p>
+          </div>
+        )}
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs text-muted-foreground">
             {new Date(image.createdAt).toLocaleDateString()}
           </p>
           <div className="flex items-center space-x-1 shrink-0">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                onDownload(image)
-              }}
-              className="p-2 hover:bg-accent rounded-full transition-colors"
-              title={downloadTitle}
-              aria-label={downloadTitle}
-            >
-              <Download className="h-4 w-4" />
-            </button>
+            {image.status !== 'historical-placeholder' && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onDownload(image)
+                }}
+                className="p-2 hover:bg-accent rounded-full transition-colors"
+                title={downloadTitle}
+                aria-label={downloadTitle}
+              >
+                <Download className="h-4 w-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={(e) => {
@@ -294,7 +309,7 @@ function GalleryContent({ signal, userId }: { signal: AbortSignal; userId: strin
     fetchGalleryPage(1, false)
   }
 
-  const handleDownload = async (image: GeneratedImage) => {
+  const handleDownload = async (image: GalleryPhoto) => {
     try {
       const url = new URL(image.imageUrl, window.location.origin)
       url.searchParams.set("download", "1")
@@ -536,59 +551,66 @@ function GalleryContent({ signal, userId }: { signal: AbortSignal; userId: strin
               </button>
             </div>
 
-            <div className="flex flex-col lg:flex-row flex-1 min-h-0 overflow-y-auto lg:overflow-hidden">
-              {/* 原图展示 */}
-              <div className="lg:w-2/3 lg:h-full shrink-0 lg:shrink flex items-center justify-center bg-muted/30 p-2 sm:p-4 lg:min-h-0 lg:overflow-hidden">
-                {/* eslint-disable-next-line @next/next/no-img-element -- 详情弹窗通过当前会话取原图 */}
-                <img
-                  src={selectedImage.imageUrl}
-                  alt={`${t("gallery.aiGeneratedImage")} - ${selectedImage.location}`}
-                  className="w-auto h-auto max-w-full max-h-[65vh] lg:max-h-full min-w-0 min-h-0 object-contain"
-                />
+            {selectedImage.status === 'historical-placeholder' ? (
+              <div className="space-y-3 p-6">
+                <p>{t("gallery.historicalPlaceholder")}</p>
+                <p className="text-sm text-muted-foreground">{new Date(selectedImage.createdAt).toLocaleString()}</p>
               </div>
-
-              {/* 详情与操作 */}
-              <div className="lg:w-1/3 lg:h-full shrink-0 lg:shrink p-4 sm:p-6 flex flex-col min-w-0 lg:min-h-0">
-                <div className="space-y-4 flex-1 min-w-0 lg:min-h-0 lg:overflow-y-auto">
-                  <div>
-                    <label className="text-sm font-medium text-muted-foreground">
-                      {t("gallery.location")}
-                    </label>
-                    <p className="text-sm break-words">{selectedImage.location}</p>
-                  </div>
-
-                  <div>
-                    <label className="text-sm font-medium text-muted-foreground">
-                      {t("gallery.creationTime")}
-                    </label>
-                    <p className="text-sm">
-                      {new Date(selectedImage.createdAt).toLocaleString()}
-                    </p>
-                  </div>
-
-                  <div>
-                    <label className="text-sm font-medium text-muted-foreground">
-                      {t("gallery.aiPrompt")}
-                    </label>
-                    <p className="text-sm text-muted-foreground break-words whitespace-pre-wrap">
-                      {selectedImage.prompt}
-                    </p>
-                  </div>
+            ) : (
+              <div className="flex flex-col lg:flex-row flex-1 min-h-0 overflow-y-auto lg:overflow-hidden">
+                {/* 原图展示 */}
+                <div className="lg:w-2/3 lg:h-full shrink-0 lg:shrink flex items-center justify-center bg-muted/30 p-2 sm:p-4 lg:min-h-0 lg:overflow-hidden">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- 详情弹窗通过当前会话取原图 */}
+                  <img
+                    src={selectedImage.imageUrl}
+                    alt={`${t("gallery.aiGeneratedImage")} - ${selectedImage.location}`}
+                    className="w-auto h-auto max-w-full max-h-[65vh] lg:max-h-full min-w-0 min-h-0 object-contain"
+                  />
                 </div>
 
-                <div className="flex space-x-2 pt-4 mt-4 border-t border-border shrink-0">
-                  <Button
-                    onClick={() => handleDownload(selectedImage)}
-                    variant="outline"
-                    size="sm"
-                    className="flex-1"
-                  >
-                    <Download className="h-4 w-4 mr-2" />
-                    {t("gallery.download")}
-                  </Button>
+                {/* 详情与操作 */}
+                <div className="lg:w-1/3 lg:h-full shrink-0 lg:shrink p-4 sm:p-6 flex flex-col min-w-0 lg:min-h-0">
+                  <div className="space-y-4 flex-1 min-w-0 lg:min-h-0 lg:overflow-y-auto">
+                    <div>
+                      <label className="text-sm font-medium text-muted-foreground">
+                        {t("gallery.location")}
+                      </label>
+                      <p className="text-sm break-words">{selectedImage.location}</p>
+                    </div>
+
+                    <div>
+                      <label className="text-sm font-medium text-muted-foreground">
+                        {t("gallery.creationTime")}
+                      </label>
+                      <p className="text-sm">
+                        {new Date(selectedImage.createdAt).toLocaleString()}
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="text-sm font-medium text-muted-foreground">
+                        {t("gallery.aiPrompt")}
+                      </label>
+                      <p className="text-sm text-muted-foreground break-words whitespace-pre-wrap">
+                        {selectedImage.prompt}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex space-x-2 pt-4 mt-4 border-t border-border shrink-0">
+                    <Button
+                      onClick={() => handleDownload(selectedImage)}
+                      variant="outline"
+                      size="sm"
+                      className="flex-1"
+                    >
+                      <Download className="h-4 w-4 mr-2" />
+                      {t("gallery.download")}
+                    </Button>
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
       )}

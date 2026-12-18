@@ -10,7 +10,7 @@ import sharp from 'sharp'
 jest.mock('@/lib/auth', () => ({ authOptions: {} }))
 jest.mock('next-auth/next', () => ({ getServerSession: jest.fn() }))
 jest.mock('@/lib/prisma', () => ({ prisma: {
-  user: { findUnique: jest.fn() }, generatedImage: { findFirst: jest.fn() },
+  user: { findUnique: jest.fn() }, generatedImage: { findFirst: jest.fn() }, $queryRaw: jest.fn(),
 } }))
 jest.mock('@/lib/private-image-storage', () => ({
   ...jest.requireActual('@/lib/private-image-storage'), privateImageStore: jest.fn(),
@@ -18,6 +18,7 @@ jest.mock('@/lib/private-image-storage', () => ({
 jest.mock('@/lib/private-thumbnail', () => ({ privateThumbnail: jest.fn() }))
 
 const lookup = prisma.generatedImage.findFirst as jest.Mock
+const legacyLookup = prisma.$queryRaw as jest.Mock
 const session = getServerSession as jest.Mock
 const account = prisma.user.findUnique as jest.Mock
 const store = privateImageStore as jest.Mock
@@ -40,6 +41,7 @@ beforeEach(() => {
   account.mockResolvedValue({ id: 'owner' })
   store.mockReturnValue({ get: objectGet })
   lookup.mockResolvedValue(shape)
+  legacyLookup.mockResolvedValue([])
 })
 
 test('same auth and no-store on HEAD and conditional requests', async () => {
@@ -56,13 +58,12 @@ test('same auth and no-store on HEAD and conditional requests', async () => {
 
 test('legacy original streams exactly and previews stay proportional', async () => {
   const legacy = { imageUrl: `data:image/png;base64,${sample.toString('base64')}` }
-  lookup.mockResolvedValueOnce(shape).mockResolvedValueOnce(legacy)
+  legacyLookup.mockResolvedValue([legacy])
   const original = await GET(request('?v=2&download=1'), props)
   expect(original.status).toBe(200)
   expect(original.headers.get('content-disposition')).toContain('attachment')
   expect(original.headers.get('etag')).toBeNull()
   expect(Buffer.from(await original.arrayBuffer())).toEqual(sample)
-  lookup.mockResolvedValueOnce(shape).mockResolvedValueOnce(legacy)
   const preview = await GET(request('?w=480'), props)
   expect(await sharp(Buffer.from(await preview.arrayBuffer())).metadata()).toMatchObject({
     format: 'webp', width: 480, height: 360,
@@ -70,12 +71,27 @@ test('legacy original streams exactly and previews stay proportional', async () 
 })
 
 test('rejects an unmanaged historical URL without redirecting or including its locator', async () => {
-  lookup.mockResolvedValueOnce(shape).mockResolvedValueOnce({ imageUrl: 'https://unmanaged.example.test/photo.jpg' })
+  legacyLookup.mockResolvedValueOnce([{ imageUrl: 'https://unmanaged.example.test/photo.jpg' }])
   const response = await GET(request(), props)
   expect(response.status).toBe(503)
   expect(response.headers.get('location')).toBeNull()
   expect(await response.text()).not.toContain('unmanaged')
 })
+
+test.each(['', '?w=480', '?w=800', '?download=1', '?w=480&download=1'])(
+  'rejects a placeholder without fetching bytes for GET and HEAD %s', async (query) => {
+    legacyLookup.mockResolvedValue([{ imageUrl: null }])
+    const response = await GET(request(query), props)
+    const head = await HEAD(request(query), props)
+    const status = query.includes('w=480&') ? 400 : 404
+    expect(response.status).toBe(status)
+    expect(head.status).toBe(status)
+    expect(await head.text()).toBe('')
+    expect(response.headers.get('location')).toBeNull()
+    expect(store).not.toHaveBeenCalled()
+    expect(thumb).not.toHaveBeenCalled()
+  },
+)
 
 test('checks ownership after an original finishes reading', async () => {
   lookup.mockResolvedValueOnce({ ...shape, originalKey: 'original', mimeType: 'image/png' }).mockResolvedValueOnce(null)
