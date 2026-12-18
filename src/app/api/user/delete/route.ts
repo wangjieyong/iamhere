@@ -1,69 +1,25 @@
-import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth/next';
-import { authOptions } from '@/lib/auth';
-import { prisma } from '@/lib/prisma';
-import { AppError, ErrorCode, createErrorResponse, logError } from '@/lib/error-handler';
-import { Prisma } from '@prisma/client';
+import { activeImageUser, imageError, imageJson, isSameOrigin } from '@/lib/gallery'
+import { imageCleanupStatus, lockImageOwner, revokeImageFiles } from '@/lib/image-file-tasks'
+import { prisma } from '@/lib/prisma'
 
-export async function DELETE() {
+export async function DELETE(request: Request) {
   try {
-    const session = await getServerSession(authOptions);
-    
-    if (!session?.user?.id) {
-      const error = new AppError(ErrorCode.UNAUTHORIZED, 'Unauthorized access', 401)
-      const errorResponse = createErrorResponse(error, 'zh')
-      return NextResponse.json(errorResponse, { status: 401 })
-    }
-
-    // 获取用户信息
-    const user = await prisma.user.findUnique({
-      where: { id: session.user.id },
-    });
-
-    if (!user) {
-      const error = new AppError(ErrorCode.UNAUTHORIZED, 'User not found', 404)
-      const errorResponse = createErrorResponse(error, 'zh')
-      return NextResponse.json(errorResponse, { status: 404 })
-    }
-
-    // 删除用户相关的所有数据
-    await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      // 删除生成的图片记录
-      await tx.generatedImage.deleteMany({
-        where: { userId: user.id },
-      });
-
-      // 删除每日使用记录
-      await tx.dailyUsage.deleteMany({
-        where: { userId: user.id },
-      });
-
-      // 删除账户记录
-      await tx.account.deleteMany({
-        where: { userId: user.id },
-      });
-
-      // 删除会话记录
-      await tx.session.deleteMany({
-        where: { userId: user.id },
-      });
-
-      // 最后删除用户
-      await tx.user.delete({
-        where: { id: user.id },
-      });
-    });
-
-    return NextResponse.json({ 
-      message: '账户删除成功' 
-    });
-
-  } catch (error: unknown) {
-    console.error('删除账户失败:', error);
-    logError(error as Error, { endpoint: '/api/user/delete' })
-    
-    const serverError = new AppError(ErrorCode.INTERNAL_SERVER_ERROR, 'Server error', 500)
-    const errorResponse = createErrorResponse(serverError, 'zh')
-    return NextResponse.json(errorResponse, { status: 500 })
+    if (!isSameOrigin(request)) return imageError(403, 'FORBIDDEN')
+    const userId = await activeImageUser()
+    if (!userId) return imageError(401, 'UNAUTHORIZED')
+    const taskIds = await prisma.$transaction(async tx => {
+      if (!await lockImageOwner(tx, userId)) return null
+      const ids = await revokeImageFiles(tx, userId)
+      // Existing foreign keys cascade to images, usage, sessions and accounts.
+      await tx.user.delete({ where: { id: userId } })
+      return ids
+    })
+    if (!taskIds) return imageError(401, 'UNAUTHORIZED')
+    const cleanupStatus = await imageCleanupStatus(taskIds)
+    const response = imageJson({ message: '账户删除成功', cleanupStatus }, cleanupStatus === 'complete' ? 200 : 202)
+    response.headers.set('Clear-Site-Data', '"cache"')
+    return response
+  } catch {
+    return imageError(503, 'DELETE_UNCONFIRMED')
   }
 }

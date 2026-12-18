@@ -529,7 +529,7 @@ describe('generateImage', () => {
   })
 
   it.each([undefined, '', '   '])(
-    'falls back to image/png for mimeType %p',
+    'leaves mimeType %p for the storage boundary to identify',
     async (mimeType) => {
       __mockGenerateContent.mockResolvedValue(
         imageResponse({ inlineData: { data: FINAL_IMAGE_DATA, mimeType } })
@@ -538,7 +538,7 @@ describe('generateImage', () => {
       const result = await generateImage(baseRequest)
 
       expect(result.success).toBe(true)
-      expect(result.mimeType).toBe('image/png')
+      expect(result.mimeType).toBeUndefined()
     }
   )
 

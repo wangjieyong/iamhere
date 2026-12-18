@@ -1,4 +1,9 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "feature/requirement-20-20261217-1556": false
+    }
+  },
   "buildCommand": "npm run build",
   "outputDirectory": ".next",
   "installCommand": "npm install --include=dev",
@@ -43,6 +48,12 @@
     {
       "source": "/health",
       "destination": "/api/health"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/internal/image-cleanup",
+      "schedule": "0 3 * * *"
     }
   ]
 }

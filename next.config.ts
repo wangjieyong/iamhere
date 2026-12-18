@@ -9,6 +9,7 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: false,
   },
   images: {
+    localPatterns: [{ pathname: '/images/**' }, { pathname: '/globe.svg' }],
     remotePatterns: [
       {
         protocol: 'https',

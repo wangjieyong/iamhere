@@ -4,10 +4,11 @@
  * /api/generate route tests.
  *
  * The real POST handler and the real generateImage implementation are imported.
- * Only the external boundaries (NextAuth, Prisma, Google SDK) are mocked.
+ * NextAuth, Prisma, the object store and the Google SDK are mocked.
  * src/lib/gemini.ts imports ThinkingLevel and friends as types only, so the
  * SDK mock below needs no additional runtime members.
  */
+import sharp from 'sharp'
 import { createHash } from 'node:crypto'
 import { crc32, deflateSync } from 'node:zlib'
 import { NextRequest } from 'next/server'
@@ -22,8 +23,13 @@ jest.mock('next-auth/next', () => ({ getServerSession: jest.fn() }))
 jest.mock('@/lib/prisma', () => ({
   prisma: {
     user: { findUnique: jest.fn() },
+    imageFileTask: { updateMany: (...args: unknown[]) => mockTaskUpdate(...args) },
     $transaction: jest.fn(),
   },
+}))
+jest.mock('@/lib/private-image-storage', () => ({
+  ...jest.requireActual('@/lib/private-image-storage'),
+  privateImageStore: () => ({ put: mockPut, get: mockGet }),
 }))
 jest.mock('@google/genai', () => {
   const generateContent = jest.fn()
@@ -44,8 +50,13 @@ const mockUserFindUnique = prisma.user.findUnique as jest.Mock
 const mockTransaction = prisma.$transaction as jest.Mock
 const mockCreate = jest.fn()
 const mockUpsert = jest.fn()
+const mockUsage = jest.fn()
+const mockPut = jest.fn()
+const mockGet = jest.fn()
+const mockTaskUpdate = jest.fn()
 
-const DEFAULT_BASE64_PAYLOAD = 'Z2VuZXJhdGVkLWltYWdl'
+let defaultPayload: string
+let defaultSha256: string
 const EXPECTED_TOP_LEVEL_KEYS = [
   'generatedImage',
   'id',
@@ -64,7 +75,7 @@ const EXPECTED_GENERATED_IMAGE_KEYS = [
   'userId',
 ]
 
-function imageResponse(mimeType?: string, data = DEFAULT_BASE64_PAYLOAD) {
+function imageResponse(mimeType?: string, data = defaultPayload) {
   return {
     candidates: [
       {
@@ -112,38 +123,26 @@ function countOccurrences(haystack: string, needle: string) {
   return haystack.split(needle).length - 1
 }
 
-async function assertSingleImageSuccessResponse(
-  response: Response,
-  expectedMimeType: string,
-  expectedPayload = DEFAULT_BASE64_PAYLOAD
-) {
+async function assertSingleImageSuccessResponse(response: Response) {
   expect(response.status).toBe(200)
   const raw = await response.text()
   const body = JSON.parse(raw)
-  const prefix = `data:${expectedMimeType};base64,`
-  const expectedImageUrl = `${prefix}${expectedPayload}`
-
   expect(Object.keys(body).sort()).toEqual(EXPECTED_TOP_LEVEL_KEYS)
   expect(body.success).toBe(true)
   expect(body.id).toBe('generated-1')
-  expect(body.imageUrl).toBe(expectedImageUrl)
-  expect(body.generatedImage).toBeDefined()
+  expect(body.imageUrl).toBe('/api/gallery/generated-1/image?v=2')
   expect(Object.keys(body.generatedImage).sort()).toEqual(EXPECTED_GENERATED_IMAGE_KEYS)
-  expect(body.generatedImage.id).toBe('generated-1')
-  expect(body.id).toBe(body.generatedImage.id)
-  expect('imageUrl' in body.generatedImage).toBe(false)
-  expect(body.generatedImage.imageUrl).toBeUndefined()
-  expect(countOccurrences(raw, prefix)).toBe(1)
-  expect(countOccurrences(raw, expectedPayload)).toBe(1)
-
+  expect(body.generatedImage.id).toBe(body.id)
+  expect(countOccurrences(raw, '"imageUrl"')).toBe(1)
+  expect(raw).not.toContain('base64')
+  expect(raw).not.toContain('private/v1')
   return { raw, body }
 }
 
-function successCreateResult(mimeType = 'image/jpeg') {
+function successCreateResult() {
   return {
     id: 'generated-1',
     userId: 'user-1',
-    imageUrl: `data:${mimeType};base64,Z2VuZXJhdGVkLWltYWdl`,
     prompt: 'prompt',
     location: 'Null Island',
     locationLat: 0,
@@ -176,6 +175,12 @@ function buildRequest(
 }
 
 describe('POST /api/generate', () => {
+  beforeAll(async () => {
+    const jpeg = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#225588' } }).jpeg().toBuffer()
+    defaultPayload = jpeg.toString('base64')
+    defaultSha256 = createHash('sha256').update(jpeg).digest('hex')
+  })
+
   beforeEach(() => {
     jest.clearAllMocks()
     __mockGenerateContent.mockReset()
@@ -198,14 +203,24 @@ describe('POST /api/generate', () => {
     } as never)
 
     mockCreate.mockResolvedValue(successCreateResult())
-    mockUpsert.mockResolvedValue({})
+    mockUpsert.mockResolvedValue({ count: 1 })
+    mockUsage.mockResolvedValue(null)
+    mockPut.mockReset().mockResolvedValue(undefined)
+    mockGet.mockImplementation(async () => mockPut.mock.lastCall?.[1])
+    mockTaskUpdate.mockResolvedValue({ count: 1 })
 
     mockTransaction.mockReset()
     mockTransaction.mockImplementation(
       async (callback: (tx: unknown) => Promise<unknown>) =>
         callback({
-          generatedImage: { create: mockCreate },
-          dailyUsage: { upsert: mockUpsert },
+          $queryRaw: async () => [{ id: 'user-1' }],
+          generatedImage: { create: mockCreate, findFirst: async () => null },
+          dailyUsage: { findUnique: mockUsage, upsert: mockUpsert },
+          imageFileTask: {
+            create: async ({ data }: { data: object }) => ({ id: 'task-1', ...data }),
+            deleteMany: async () => ({ count: 1 }),
+            updateMany: mockTaskUpdate,
+          },
         })
     )
   })
@@ -325,11 +340,11 @@ describe('POST /api/generate', () => {
     })
 
     const response = await POST(request)
-    const { body } = await assertSingleImageSuccessResponse(response, 'image/jpeg')
+    const { body } = await assertSingleImageSuccessResponse(response)
 
     expect(body.remainingUsage).toBe(99)
     expect(__mockGenerateContent).toHaveBeenCalledTimes(1)
-    expect(mockTransaction).toHaveBeenCalledTimes(1)
+    expect(mockTransaction).toHaveBeenCalledTimes(2)
     expect(mockCreate).toHaveBeenCalledTimes(1)
     expect(mockUpsert).toHaveBeenCalledTimes(1)
   })
@@ -453,12 +468,9 @@ describe('POST /api/generate', () => {
     expect(__mockGenerateContent).not.toHaveBeenCalled()
   })
 
-  it('returns 200 with a top-level id, single JPEG base64 payload, and full DB persistence', async () => {
-    const frozenRow = Object.freeze(successCreateResult('image/jpeg'))
-    mockCreate.mockResolvedValueOnce(frozenRow)
-
+  it('returns 200 with a single protected address and persists JPEG metadata with usage', async () => {
     const response = await POST(buildRequest())
-    const { body } = await assertSingleImageSuccessResponse(response, 'image/jpeg')
+    const { body } = await assertSingleImageSuccessResponse(response)
 
     expect(body.prompt).toBe(
       '生成一张逼真的旅行照片：把上传照片中的人物自然地放到 Null Island 的真实场景中。'
@@ -473,9 +485,9 @@ describe('POST /api/generate', () => {
       locationLng: 0,
       createdAt: '2026-12-01T00:00:00.000Z',
     })
-    expect(frozenRow.imageUrl).toBe(`data:image/jpeg;base64,${DEFAULT_BASE64_PAYLOAD}`)
+    expect(mockPut.mock.lastCall?.[1].mime).toBe("image/jpeg")
     expect(__mockGenerateContent).toHaveBeenCalledTimes(1)
-    expect(mockTransaction).toHaveBeenCalledTimes(1)
+    expect(mockTransaction).toHaveBeenCalledTimes(2)
     expect(mockCreate).toHaveBeenCalledTimes(1)
     expect(mockUpsert).toHaveBeenCalledTimes(1)
     expect(mockCreate.mock.invocationCallOrder[0]).toBeLessThan(
@@ -484,7 +496,8 @@ describe('POST /api/generate', () => {
     expect(mockCreate.mock.calls[0][0].data).toEqual(
       expect.objectContaining({
         userId: 'user-1',
-        imageUrl: `data:image/jpeg;base64,${DEFAULT_BASE64_PAYLOAD}`,
+        sha256: defaultSha256,
+        originalKey: expect.stringContaining("/original/"),
         location: 'Null Island',
         locationLat: 0,
         locationLng: 0,
@@ -510,6 +523,7 @@ describe('POST /api/generate', () => {
         date: expectedToday,
         count: 1,
       },
+      select: { count: true },
     })
   })
 
@@ -520,109 +534,29 @@ describe('POST /api/generate', () => {
       dailyUsage: [{ date: new Date(), count: 99 }],
     } as never)
 
+    mockUsage.mockResolvedValueOnce({ count: 99 })
+    mockUpsert.mockResolvedValueOnce({ count: 100 })
+
     const response = await POST(buildRequest())
-    const { body } = await assertSingleImageSuccessResponse(response, 'image/jpeg')
+    const { body } = await assertSingleImageSuccessResponse(response)
 
     expect(body.remainingUsage).toBe(0)
     expect(mockCreate).toHaveBeenCalledTimes(1)
     expect(mockUpsert).toHaveBeenCalledTimes(1)
   })
 
-  it('returns only one large PNG base64 payload while persisting the full image to the database', async () => {
+  it('preserves a large PNG byte-for-byte while excluding its body from response and database', async () => {
     const sample = createDeterministicLargePng()
-    const prefix = `data:${sample.mimeType};base64,`
-    const expectedImageUrl = `${prefix}${sample.base64}`
-    const fixedCreatedAt = new Date('2026-12-01T00:00:00.000Z')
-    const expectedPrompt =
-      '生成一张逼真的旅行照片：把上传照片中的人物自然地放到 Null Island 的真实场景中。'
-
     __mockGenerateContent.mockResolvedValueOnce(imageResponse(sample.mimeType, sample.base64))
-
-    const capturedRows: Array<Readonly<Record<string, unknown>>> = []
-    mockCreate.mockImplementationOnce(async ({ data }: { data: Record<string, unknown> }) => {
-      const row = Object.freeze({
-        id: 'generated-1',
-        ...data,
-        createdAt: fixedCreatedAt,
-      })
-      capturedRows.push(row)
-      return row
-    })
-
-    const response = await POST(buildRequest())
-    const raw = await response.text()
-    const body = JSON.parse(raw)
-
-    expect(response.status).toBe(200)
-    expect(capturedRows).toHaveLength(1)
-    const createdRow = capturedRows[0]
-
-    const legacyJson = JSON.stringify({
-      success: true,
-      id: 'generated-1',
-      imageUrl: expectedImageUrl,
-      prompt: expectedPrompt,
-      remainingUsage: 99,
-      generatedImage: createdRow,
-    })
-
-    const beforeBytes = Buffer.byteLength(legacyJson, 'utf8')
-    const afterBytes = Buffer.byteLength(raw, 'utf8')
-    const deltaBytes = beforeBytes - afterBytes
-    const reductionPercent = Number(((deltaBytes / beforeBytes) * 100).toFixed(4))
-
-    console.info('[#20-A0 large-image metrics]', {
-      node: process.version,
-      zlib: process.versions.zlib,
-      mimeType: sample.mimeType,
-      pngBytes: sample.png.length,
-      base64Length: sample.base64.length,
-      sha256: sample.sha256,
-      beforeBytes,
-      afterBytes,
-      deltaBytes,
-      reductionPercent,
-    })
-
-    expect(Object.keys(body).sort()).toEqual(EXPECTED_TOP_LEVEL_KEYS)
-    expect(body.success).toBe(true)
-    expect(body.id).toBe('generated-1')
-    expect(body.prompt).toBe(expectedPrompt)
-    expect(body.remainingUsage).toBe(99)
-    expect(body.imageUrl).toBe(expectedImageUrl)
-
-    const decodedSha256 = createHash('sha256')
-      .update(Buffer.from(body.imageUrl.slice(prefix.length), 'base64'))
-      .digest('hex')
-    expect(decodedSha256).toBe(sample.sha256)
-
-    expect(Object.keys(body.generatedImage).sort()).toEqual(EXPECTED_GENERATED_IMAGE_KEYS)
-    expect(body.generatedImage).toEqual({
-      id: 'generated-1',
-      userId: 'user-1',
-      prompt: expectedPrompt,
-      location: 'Null Island',
-      locationLat: 0,
-      locationLng: 0,
-      createdAt: fixedCreatedAt.toISOString(),
-    })
-    expect('imageUrl' in body.generatedImage).toBe(false)
-    expect(body.generatedImage.imageUrl).toBeUndefined()
-
-    expect(countOccurrences(raw, prefix)).toBe(1)
-    expect(countOccurrences(raw, sample.base64)).toBe(1)
-    expect(deltaBytes).toBe(
-      Buffer.byteLength(`,"imageUrl":${JSON.stringify(expectedImageUrl)}`, 'utf8')
-    )
-    expect(reductionPercent).toBeGreaterThan(49.9)
-
-    expect(createdRow?.imageUrl).toBe(expectedImageUrl)
-    expect(mockCreate).toHaveBeenCalledTimes(1)
-    expect(mockCreate.mock.calls[0][0].data.imageUrl).toBe(expectedImageUrl)
+    const { raw } = await assertSingleImageSuccessResponse(await POST(buildRequest()))
+    expect(raw).not.toContain(sample.base64)
+    expect(Buffer.byteLength(raw)).toBeLessThan(1024)
+    expect(mockPut.mock.lastCall?.[1].bytes.equals(sample.png)).toBe(true)
+    expect(mockCreate.mock.lastCall?.[0].data).toEqual(expect.objectContaining({
+      sha256: sample.sha256, byteLength: sample.png.length, mimeType: sample.mimeType,
+    }))
+    expect(mockCreate.mock.lastCall?.[0].data).not.toHaveProperty('imageUrl')
     expect(mockUpsert).toHaveBeenCalledTimes(1)
-    expect(mockCreate.mock.invocationCallOrder[0]).toBeLessThan(
-      mockUpsert.mock.invocationCallOrder[0]
-    )
   })
 
   it('returns 502 without storing or charging usage when the model only returns a thought image', async () => {
@@ -633,7 +567,7 @@ describe('POST /api/generate', () => {
             parts: [
               {
                 thought: true,
-                inlineData: { data: DEFAULT_BASE64_PAYLOAD, mimeType: 'image/png' },
+                inlineData: { data: defaultPayload, mimeType: 'image/png' },
               },
             ],
           },
@@ -672,15 +606,21 @@ describe('POST /api/generate', () => {
     expect(mockUpsert).not.toHaveBeenCalled()
   })
 
-  it('falls back to image/png when the model omits mimeType', async () => {
-    __mockGenerateContent.mockResolvedValue(imageResponse(undefined))
-    mockCreate.mockResolvedValueOnce(successCreateResult('image/png'))
+  it('identifies the format by bytes when the model omits mimeType', async () => {
+    __mockGenerateContent.mockResolvedValueOnce(imageResponse(undefined))
+    await assertSingleImageSuccessResponse(await POST(buildRequest()))
+    expect(mockCreate.mock.lastCall?.[0].data.mimeType).toBe('image/jpeg')
+  })
 
+  it('reports failed persistence without retrying the model or charging when PUT fails', async () => {
+    mockPut.mockRejectedValueOnce(new Error('simulated PUT failure'))
     const response = await POST(buildRequest())
-    await assertSingleImageSuccessResponse(response, 'image/png')
-    expect(mockCreate.mock.calls[0][0].data.imageUrl).toBe(
-      `data:image/png;base64,${DEFAULT_BASE64_PAYLOAD}`
-    )
+    expect(response.status).toBe(503)
+    expect((await response.json()).error.code).toBe('SAVE_FAILED')
+    expect(mockCreate).not.toHaveBeenCalled()
+    expect(mockUpsert).not.toHaveBeenCalled()
+    expect(mockTaskUpdate).toHaveBeenCalled()
+    expect(__mockGenerateContent).toHaveBeenCalledTimes(1)
   })
 
   it('fails closed with 502 and never stores or charges usage when generation fails', async () => {
@@ -723,7 +663,7 @@ describe('POST /api/generate', () => {
 
     expect(response.status).toBe(503)
     expect(body.success).toBe(false)
-    expect(body.error.code).toBe('DATABASE_ERROR')
+    expect(body.error.code).toBe('SAVE_FAILED')
     expect(body.id).toBeUndefined()
     expect(body.imageUrl).toBeUndefined()
     expect(body.generatedImage).toBeUndefined()
@@ -739,7 +679,7 @@ describe('POST /api/generate', () => {
 
     expect(response.status).toBe(503)
     expect(body.success).toBe(false)
-    expect(body.error.code).toBe('DATABASE_ERROR')
+    expect(body.error.code).toBe('SAVE_FAILED')
     expect(body.id).toBeUndefined()
     expect(body.imageUrl).toBeUndefined()
     expect(body.generatedImage).toBeUndefined()
@@ -755,7 +695,7 @@ describe('POST /api/generate', () => {
 
     expect(response.status).toBe(503)
     expect(body.success).toBe(false)
-    expect(body.error.code).toBe('DATABASE_ERROR')
+    expect(body.error.code).toBe('SAVE_FAILED')
     expect(body.id).toBeUndefined()
     expect(body.imageUrl).toBeUndefined()
     expect(body.generatedImage).toBeUndefined()
@@ -767,7 +707,7 @@ describe('POST /api/generate', () => {
     const response = await POST(
       buildRequest({ lat: 0, lng: 0, address: 'Null Island', name: 'Null Island' })
     )
-    const { body } = await assertSingleImageSuccessResponse(response, 'image/jpeg')
+    const { body } = await assertSingleImageSuccessResponse(response)
 
     expect(body.generatedImage.locationLat).toBe(0)
     expect(body.generatedImage.locationLng).toBe(0)
@@ -789,7 +729,7 @@ describe('POST /api/generate', () => {
       'treats %s aspectRatio as auto mode without attaching imageConfig.aspectRatio',
       async (_label, aspectRatio) => {
         const response = await POST(buildRequest(undefined, aspectRatio))
-        const { body } = await assertSingleImageSuccessResponse(response, 'image/jpeg')
+        const { body } = await assertSingleImageSuccessResponse(response)
 
         expect(body.prompt).toEqual(expect.any(String))
         expect(body.remainingUsage).toBe(99)
@@ -798,7 +738,7 @@ describe('POST /api/generate', () => {
         expect(__mockGenerateContent).toHaveBeenCalledTimes(1)
         const sdkConfig = __mockGenerateContent.mock.calls[0][0].config as Record<string, unknown>
         expect('imageConfig' in sdkConfig).toBe(false)
-        expect(mockTransaction).toHaveBeenCalledTimes(1)
+        expect(mockTransaction).toHaveBeenCalledTimes(2)
         expect(mockCreate).toHaveBeenCalledTimes(1)
         expect(mockUpsert).toHaveBeenCalledTimes(1)
       }
@@ -814,7 +754,7 @@ describe('POST /api/generate', () => {
       'passes validated aspectRatio %p as %p to Gemini imageConfig',
       async (rawRatio, expectedRatio) => {
         const response = await POST(buildRequest(undefined, rawRatio))
-        const { body } = await assertSingleImageSuccessResponse(response, 'image/jpeg')
+        const { body } = await assertSingleImageSuccessResponse(response)
 
         expect(body.remainingUsage).toBe(99)
         expect(mockGoogleGenAI).toHaveBeenCalledTimes(1)
@@ -822,7 +762,7 @@ describe('POST /api/generate', () => {
 
         const sdkCall = __mockGenerateContent.mock.calls[0][0]
         expect(sdkCall.config.imageConfig).toEqual({ aspectRatio: expectedRatio })
-        expect(mockTransaction).toHaveBeenCalledTimes(1)
+        expect(mockTransaction).toHaveBeenCalledTimes(2)
         expect(mockCreate).toHaveBeenCalledTimes(1)
         expect(mockUpsert).toHaveBeenCalledTimes(1)
       }
@@ -832,7 +772,7 @@ describe('POST /api/generate', () => {
       process.env.GEMINI_IMAGE_SIZE = '1K'
 
       const response = await POST(buildRequest(undefined, '16:9'))
-      await assertSingleImageSuccessResponse(response, 'image/jpeg')
+      await assertSingleImageSuccessResponse(response)
       expect(__mockGenerateContent.mock.calls[0][0].config.imageConfig).toEqual({
         imageSize: '1K',
         aspectRatio: '16:9',
@@ -861,6 +801,8 @@ describe('POST /api/generate', () => {
         formData.append('aspectRatio', invalidRatio)
 
         const requestDouble = {
+          headers: new Headers(),
+          url: "http://localhost/api/generate",
           formData: async () => formData,
         } as unknown as NextRequest
 

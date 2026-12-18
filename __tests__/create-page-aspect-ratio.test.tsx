@@ -1,6 +1,6 @@
 import React from 'react'
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
-import { useSession } from 'next-auth/react'
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { getSession, useSession } from 'next-auth/react'
 import { useSearchParams } from 'next/navigation'
 import CreatePage from '@/app/create/page'
 import { isMapboxConfigured, type Location } from '@/lib/mapbox'
@@ -9,6 +9,7 @@ jest.mock('mapbox-gl/dist/mapbox-gl.css', () => ({}), { virtual: true })
 
 jest.mock('next-auth/react', () => ({
   useSession: jest.fn(),
+  getSession: jest.fn(async () => ({ user: { id: "user-1" } })),
   signOut: jest.fn(),
 }))
 
@@ -229,7 +230,7 @@ describe('CreatePage aspect ratio selector and uncropped comparison view', () =>
       createJsonResponse({
         success: true,
         id: 'img-auto-1',
-        imageUrl: 'data:image/png;base64,ZmFrZS1hdXRv',
+        imageUrl: '/api/gallery/img-auto/image?v=2',
         prompt: 'Travel photo',
         remainingUsage: 99,
         generatedImage: { id: 'img-auto-1' },
@@ -247,7 +248,7 @@ describe('CreatePage aspect ratio selector and uncropped comparison view', () =>
     expect(generatedImg).toHaveClass('object-contain', 'max-h-[70vh]', 'w-full', 'h-auto')
     expect(generatedImg).not.toHaveClass('object-cover')
     expect(generatedImg.parentElement).not.toHaveClass('aspect-square')
-    expect(generatedImg).toHaveAttribute('src', 'data:image/png;base64,ZmFrZS1hdXRv')
+    expect(generatedImg).toHaveAttribute('src', '/api/gallery/img-auto/image?v=2')
   })
 
   it.each([
@@ -262,7 +263,7 @@ describe('CreatePage aspect ratio selector and uncropped comparison view', () =>
           createJsonResponse({
             success: true,
             id: `img-${ratio}`,
-            imageUrl: 'data:image/jpeg;base64,ZmFrZS1pbWFnZQ==',
+            imageUrl: `/api/gallery/img-${encodeURIComponent(ratio)}/image?v=2`,
             prompt: 'Travel photo',
             remainingUsage: 98,
             generatedImage: { id: `img-${ratio}` },
@@ -272,7 +273,7 @@ describe('CreatePage aspect ratio selector and uncropped comparison view', () =>
           ok: true,
           status: 200,
           blob: async () => new Blob(['original-jpeg-bytes'], { type: 'image/jpeg' }),
-        })
+        }).mockResolvedValueOnce({ ok: true, status: 200 })
 
       let downloadedFilename = ''
       const anchorClickSpy = jest
@@ -300,7 +301,7 @@ describe('CreatePage aspect ratio selector and uncropped comparison view', () =>
       // Verify original image download fetches generatedImage.url directly
       fireEvent.click(screen.getByRole('button', { name: /Download Image/i }))
       await waitFor(() => {
-        expect(mockFetch).toHaveBeenNthCalledWith(2, 'data:image/jpeg;base64,ZmFrZS1pbWFnZQ==')
+        expect(mockFetch).toHaveBeenNthCalledWith(2, `/api/gallery/img-${encodeURIComponent(ratio)}/image?v=2&download=1`, expect.objectContaining({ cache: 'no-store' }))
         expect(downloadedFilename).toMatch(/\.jpg$/)
       })
 
@@ -313,6 +314,120 @@ describe('CreatePage aspect ratio selector and uncropped comparison view', () =>
       anchorClickSpy.mockRestore()
     }
   )
+
+  it('restores the same draft and receives a single generation when the same account resumes', async () => {
+    const visibility = jest.spyOn(document, 'visibilityState', 'get')
+    let finishGeneration!: (value: unknown) => void
+    let verifyResume!: (value: unknown) => void
+    mockFetch
+      .mockResolvedValueOnce(createJsonResponse({}))
+      .mockReturnValueOnce(new Promise(resolve => { finishGeneration = resolve }))
+      .mockReturnValueOnce(new Promise(resolve => { verifyResume = resolve }))
+
+    render(<CreatePage />)
+    fireEvent.click(screen.getByRole('button', { name: 'Mock Upload Portrait' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mock Pick Location' }))
+    const portrait = screen.getByRole('radio', { name: /3:4.*Portrait/i })
+    fireEvent.click(portrait)
+
+    visibility.mockReturnValue('hidden')
+    fireEvent(document, new Event('visibilitychange'))
+    fireEvent(window, new StorageEvent('storage', {
+      key: 'nextauth.message', newValue: JSON.stringify({ event: 'session', data: { trigger: 'getSession' } }),
+    }))
+    expect(portrait).not.toBeVisible()
+    visibility.mockReturnValue('visible')
+    fireEvent(document, new Event('visibilitychange'))
+    await waitFor(() => expect(portrait).toBeVisible())
+    expect(portrait).toBeChecked()
+    expect(screen.getByTestId('selected-image')).toHaveTextContent('portrait-768x1024.jpg')
+    expect(screen.getByTestId('selected-location')).toHaveTextContent(TEST_LOCATION.address)
+    fireEvent.click(screen.getByRole('button', { name: /Start Generation/i }))
+
+    const request = mockFetch.mock.calls.find(([url]) => url === '/api/generate')![1]
+    visibility.mockReturnValue('hidden')
+    fireEvent(document, new Event('visibilitychange'))
+    expect(request.signal.aborted).toBe(false)
+    await act(async () => finishGeneration(createJsonResponse({
+      success: true, id: 'img-background', imageUrl: '/api/gallery/img-background/image?v=2',
+    })))
+    const result = screen.getByAltText('AI Generated Image')
+    expect(result).not.toBeVisible()
+
+    visibility.mockReturnValue('visible')
+    fireEvent(document, new Event('visibilitychange'))
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(3))
+    expect(result).not.toBeVisible()
+    await act(async () => verifyResume(createJsonResponse({})))
+    expect(result).toBeVisible()
+    expect(mockFetch.mock.calls.filter(([url]) => url === '/api/generate')).toHaveLength(1)
+  })
+
+  it('discards a hidden draft and ignores a late generation when another account resumes', async () => {
+    const visibility = jest.spyOn(document, 'visibilityState', 'get')
+    let finishGeneration!: (value: unknown) => void
+    mockFetch.mockReturnValueOnce(new Promise(resolve => { finishGeneration = resolve }))
+    const { rerender } = render(<CreatePage />)
+    fireEvent.click(screen.getByRole('button', { name: 'Mock Upload Portrait' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mock Pick Location' }))
+    fireEvent.click(screen.getByRole('button', { name: /Start Generation/i }))
+    const request = mockFetch.mock.calls[0][1]
+
+    visibility.mockReturnValue('hidden')
+    fireEvent(document, new Event('visibilitychange'))
+    const otherSession = { user: { id: 'user-2', name: 'Another traveler' }, expires: '2099-01-01' }
+    jest.mocked(getSession).mockResolvedValueOnce(otherSession)
+    visibility.mockReturnValue('visible')
+    fireEvent(document, new Event('visibilitychange'))
+    await waitFor(() => expect(request.signal.aborted).toBe(true))
+    mockUseSession.mockReturnValue({
+      data: otherSession, status: 'authenticated', update: jest.fn(),
+    })
+    rerender(<CreatePage />)
+    await act(async () => finishGeneration(createJsonResponse({
+      success: true, id: 'img-background', imageUrl: '/api/gallery/img-background/image?v=2',
+    })))
+    expect(screen.queryByAltText('AI Generated Image')).not.toBeInTheDocument()
+    expect(screen.getByTestId('selected-image')).toHaveTextContent('none')
+    expect(screen.getByTestId('selected-location')).toHaveTextContent('none')
+    expect(screen.queryByText(/Refresh your gallery to check/)).not.toBeInTheDocument()
+  })
+
+  it('asks the user to check the gallery when the generation response is lost', async () => {
+    mockFetch.mockRejectedValueOnce(new TypeError('Network connection lost'))
+    render(<CreatePage />)
+    fireEvent.click(screen.getByRole('button', { name: 'Mock Upload Portrait' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mock Pick Location' }))
+    fireEvent.click(screen.getByRole('button', { name: /Start Generation/i }))
+
+    expect(await screen.findByText(/Refresh your gallery to check/)).toBeVisible()
+    expect(mockFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks the same account to check its gallery after an interrupted session check', async () => {
+    const visibility = jest.spyOn(document, 'visibilityState', 'get')
+    mockFetch
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValueOnce(createJsonResponse({}, 503))
+      .mockResolvedValueOnce(createJsonResponse({}))
+    render(<CreatePage />)
+    fireEvent.click(screen.getByRole('button', { name: 'Mock Upload Portrait' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mock Pick Location' }))
+    fireEvent.click(screen.getByRole('button', { name: /Start Generation/i }))
+    const request = mockFetch.mock.calls[0][1]
+
+    visibility.mockReturnValue('hidden')
+    fireEvent(document, new Event('visibilitychange'))
+    visibility.mockReturnValue('visible')
+    fireEvent(document, new Event('visibilitychange'))
+    await waitFor(() => expect(request.signal.aborted).toBe(true))
+    expect(screen.queryByRole('group', { name: 'Aspect Ratio' })).not.toBeInTheDocument()
+
+    fireEvent.focus(window)
+    expect(await screen.findByText(/Refresh your gallery to check/)).toBeVisible()
+    expect(screen.getByTestId('selected-image')).toHaveTextContent('none')
+    expect(mockFetch.mock.calls.filter(([url]) => url === '/api/generate')).toHaveLength(1)
+  })
 
   it('displays localized INVALID_ASPECT_RATIO error and preserves the selected aspect ratio on failure', async () => {
     mockFetch.mockResolvedValueOnce(

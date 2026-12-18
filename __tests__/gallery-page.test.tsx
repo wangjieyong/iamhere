@@ -1,10 +1,11 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
-import { useSession } from 'next-auth/react'
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { getSession, useSession } from 'next-auth/react'
 import { useRouter } from 'next/navigation'
 import GalleryPage from '@/app/gallery/page'
 
 jest.mock('next-auth/react', () => ({
   useSession: jest.fn(),
+  getSession: jest.fn(),
   signOut: jest.fn(),
 }))
 
@@ -50,7 +51,8 @@ describe('GalleryPage (/gallery)', () => {
       status: 'authenticated',
     })
 
-    mockFetch = jest.fn()
+    ;(getSession as jest.Mock).mockResolvedValue({ user: { id: 'user-1' } })
+    mockFetch = jest.fn().mockResolvedValue(createJsonResponse({}))
     global.fetch = mockFetch as unknown as typeof fetch
 
     alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {})
@@ -76,7 +78,7 @@ describe('GalleryPage (/gallery)', () => {
     expect(screen.getByText('My Gallery')).toBeInTheDocument()
     const brandLink = screen.getByRole('link', { name: 'SnapThere' })
     expect(brandLink).toHaveAttribute('href', '/')
-    expect(mockFetch).toHaveBeenCalledWith('/api/gallery?page=1&limit=12')
+    expect(mockFetch).toHaveBeenCalledWith('/api/gallery?page=1&limit=12', expect.objectContaining({ cache: "no-store" }))
 
     resolvePage1(
       createJsonResponse({
@@ -115,6 +117,28 @@ describe('GalleryPage (/gallery)', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('image-placeholder-img-1')).not.toBeInTheDocument()
     })
+  })
+
+  it('discards the previous account’s page even when its response arrives after an account switch', async () => {
+    let finishFirst!: (response: unknown) => void
+    mockFetch.mockReturnValueOnce(new Promise(done => { finishFirst = done }))
+    mockFetch.mockResolvedValueOnce(createJsonResponse({
+      images: [{ id: 'account-b', imageUrl: '/api/gallery/account-b/image?v=2',
+        thumbnailUrl: '/api/gallery/account-b/image?v=2&w=480', location: 'Only Account B', createdAt: '2026-02-01' }],
+      total: 1, hasMore: false,
+    }))
+    const { rerender } = render(<GalleryPage />)
+    mockUseSession.mockReturnValue({ data: { user: { id: 'user-2' } }, status: 'authenticated' })
+    rerender(<GalleryPage />)
+    expect(await screen.findByText('Only Account B')).toBeVisible()
+
+    await act(async () => finishFirst(createJsonResponse({
+      images: [{ id: 'account-a', imageUrl: '/api/gallery/account-a/image?v=2',
+        location: 'Only Account A', createdAt: '2026-02-01' }],
+    })))
+    expect(screen.queryByText('Only Account A')).not.toBeInTheDocument()
+    expect(screen.getByText('Only Account B')).toBeVisible()
+    expect(mockFetch.mock.calls[0][1].signal.aborted).toBe(true)
   })
 
   it('loads more pages, deduplicates items by id, and hides Load More when hasMore becomes false', async () => {
@@ -190,7 +214,7 @@ describe('GalleryPage (/gallery)', () => {
     fireEvent.click(loadMoreBtn)
 
     expect(await screen.findByText('Sapporo')).toBeInTheDocument()
-    expect(mockFetch).toHaveBeenNthCalledWith(2, '/api/gallery?page=2&limit=12')
+    expect(mockFetch).toHaveBeenNthCalledWith(2, '/api/gallery?page=2&limit=12', expect.objectContaining({ cache: 'no-store' }))
     // Osaka appears only once (deduplicated)
     expect(screen.getAllByText('Osaka')).toHaveLength(1)
     // Load More button is hidden when hasMore === false
@@ -318,6 +342,7 @@ describe('GalleryPage (/gallery)', () => {
     // Click card to open detail modal -> modal image uses original imageUrl
     fireEvent.click(gridImg)
     expect(screen.getByText('Work Details')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument()
     const allImgs = screen.getAllByAltText('AI Generated Image - Tromso')
     expect(allImgs).toHaveLength(2)
     expect(allImgs[1]).toHaveAttribute('src', '/api/gallery/img-99/image')
@@ -336,7 +361,7 @@ describe('GalleryPage (/gallery)', () => {
     fireEvent.click(downloadButtons[0])
 
     await waitFor(() => {
-      expect(mockFetch).toHaveBeenLastCalledWith('/api/gallery/img-99/image')
+      expect(mockFetch).toHaveBeenCalledWith('/api/gallery/img-99/image?download=1', expect.objectContaining({ cache: "no-store" }))
       expect(downloadedFilename).toBe('snapthere-img-99.png')
     })
 
@@ -402,7 +427,7 @@ describe('GalleryPage (/gallery)', () => {
     fireEvent.click(confirmDeleteBtn1)
 
     await waitFor(() => {
-      expect(alertSpy).toHaveBeenCalledWith('没有权限执行此操作')
+      expect(alertSpy).toHaveBeenCalledWith('Deletion could not be confirmed. Please try again later.')
     })
     expect(alertSpy.mock.calls.flat().join(' ')).not.toContain('[object Object]')
     expect(screen.getByText('Santorini')).toBeInTheDocument()
@@ -411,7 +436,13 @@ describe('GalleryPage (/gallery)', () => {
     // 2. Delete succeeds -> removes Santorini card and decrements total from 5 to 4
     mockFetch.mockResolvedValueOnce(
       createJsonResponse({ success: true, message: '图片删除成功' }, 200)
-    )
+    ).mockResolvedValueOnce(createJsonResponse({})).mockResolvedValueOnce(createJsonResponse({
+      images: [{
+        id: 'img-keep', imageUrl: '/api/gallery/img-keep/image', prompt: 'Prompt 2',
+        location: 'Athens', createdAt: '2026-02-02T00:00:00.000Z',
+      }],
+      total: 4, hasMore: false,
+    }))
 
     fireEvent.click(screen.getAllByTitle('Delete')[0])
     const confirmDeleteBtn2 = screen
@@ -422,71 +453,8 @@ describe('GalleryPage (/gallery)', () => {
     await waitFor(() => {
       expect(screen.queryByText('Santorini')).not.toBeInTheDocument()
     })
-    expect(screen.getByText('Athens')).toBeInTheDocument()
+    expect(await screen.findByText('Athens')).toBeInTheDocument()
     expect(screen.getByText(/Total\s+4\s+works/i)).toBeInTheDocument()
-  })
-
-  it('awaits navigator.clipboard.writeText on share fallback and handles rejection safely', async () => {
-    Object.defineProperty(navigator, 'share', {
-      configurable: true,
-      writable: true,
-      value: undefined,
-    })
-
-    const writeTextMock = jest.fn()
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      writable: true,
-      value: { writeText: writeTextMock },
-    })
-
-    mockFetch.mockResolvedValueOnce(
-      createJsonResponse({
-        images: [
-          {
-            id: 'img-share',
-            imageUrl: '/api/gallery/img-share/image',
-            thumbnailUrl: '/api/gallery/img-share/image?w=480',
-            prompt: 'Prompt',
-            location: 'Zurich',
-            locationLat: null,
-            locationLng: null,
-            createdAt: '2026-02-01T00:00:00.000Z',
-          },
-        ],
-        total: 1,
-        page: 1,
-        limit: 12,
-        totalPages: 1,
-        hasMore: false,
-      })
-    )
-
-    render(<GalleryPage />)
-    expect(await screen.findByText('Zurich')).toBeInTheDocument()
-
-    // Case 1: clipboard writeText rejects -> alerts failure, never alerts linkCopied
-    writeTextMock.mockRejectedValueOnce(new Error('Permission denied'))
-    fireEvent.click(screen.getByTitle('Share'))
-
-    await waitFor(() => {
-      expect(alertSpy).toHaveBeenCalledWith(
-        'Failed to copy link. Please copy it manually.'
-      )
-    })
-    expect(alertSpy).not.toHaveBeenCalledWith('Link copied to clipboard')
-
-    // Case 2: clipboard writeText resolves -> alerts linkCopied
-    alertSpy.mockClear()
-    writeTextMock.mockResolvedValueOnce(undefined)
-    fireEvent.click(screen.getByTitle('Share'))
-
-    await waitFor(() => {
-      expect(writeTextMock).toHaveBeenCalledWith(
-        `${window.location.origin}/gallery/img-share`
-      )
-      expect(alertSpy).toHaveBeenCalledWith('Link copied to clipboard')
-    })
   })
 
   it('displays portrait, square, landscape, and legacy images with object-contain (no crop/zoom), visible card actions, bounded detail modal, and original downloads', async () => {
@@ -597,7 +565,7 @@ describe('GalleryPage (/gallery)', () => {
     })
     fireEvent.click(cardDownloadButtons[3])
     await waitFor(() => {
-      expect(mockFetch).toHaveBeenLastCalledWith('/api/gallery/img-legacy/image')
+      expect(mockFetch).toHaveBeenCalledWith('/api/gallery/img-legacy/image?download=1', expect.objectContaining({ cache: "no-store" }))
     })
 
     // Open detail modal for portrait image
@@ -650,7 +618,7 @@ describe('GalleryPage (/gallery)', () => {
     })
     fireEvent.click(within(modal).getByRole('button', { name: 'Download' }))
     await waitFor(() => {
-      expect(mockFetch).toHaveBeenLastCalledWith('/api/gallery/img-portrait/image')
+      expect(mockFetch).toHaveBeenCalledWith('/api/gallery/img-portrait/image?download=1', expect.objectContaining({ cache: "no-store" }))
     })
 
     fireEvent.click(closeBtn)
