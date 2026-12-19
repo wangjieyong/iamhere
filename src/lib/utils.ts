@@ -137,31 +137,11 @@ export function parseGalleryPagination(
   }
 }
 
-/**
- * 将数据库存储结果映射为前端可访问的 imageUrl 与 thumbnailUrl：
- * - nonDataImageUrl 为 null（或意外以 data: 开头）时指向二进制流与缩略图接口
- * - 外链或站内路径原样透传（向前兼容对象存储）
- */
-export function resolveGalleryImageUrls(
-  id: string,
-  nonDataImageUrl: string | null | undefined
-): { imageUrl: string; thumbnailUrl: string } {
-  if (
-    typeof nonDataImageUrl === 'string' &&
-    nonDataImageUrl.trim().length > 0 &&
-    !nonDataImageUrl.trimStart().toLowerCase().startsWith('data:')
-  ) {
-    return {
-      imageUrl: nonDataImageUrl,
-      thumbnailUrl: nonDataImageUrl,
-    }
-  }
-
-  const encodedId = encodeURIComponent(id)
-  const basePath = `/api/gallery/${encodedId}/image`
+export function resolveGalleryImageUrls(id: string) {
+  const basePath = `/api/gallery/${encodeURIComponent(id)}/image?v=2`
   return {
     imageUrl: basePath,
-    thumbnailUrl: `${basePath}?w=${GALLERY_CONFIG.IMAGE_STREAM.DEFAULT_THUMBNAIL_WIDTH}`,
+    thumbnailUrl: `${basePath}&w=${GALLERY_CONFIG.IMAGE_STREAM.DEFAULT_THUMBNAIL_WIDTH}`,
   }
 }
 
@@ -175,43 +155,6 @@ export function parseThumbnailWidth(rawWidth: string | null | undefined): number
 
   const allowedWidths: readonly number[] = GALLERY_CONFIG.IMAGE_STREAM.ALLOWED_WIDTHS
   return allowedWidths.includes(width) ? width : null
-}
-
-/**
- * 构造图片变体强缓存 ETag。
- */
-export function buildImageEtag(id: string, width: number | null): string {
-  const variant = width !== null ? `w${width}` : 'orig'
-  return `"img-${id}-${variant}"`
-}
-
-function normalizeEntityTag(tag: string): string {
-  const trimmed = tag.trim()
-  return trimmed.startsWith('W/') ? trimmed.slice(2).trim() : trimmed
-}
-
-/**
- * 按 RFC 9110 进行 If-None-Match 条件请求匹配（支持单值、逗号列表、W/ 弱前缀与 *）。
- */
-export function matchesIfNoneMatch(
-  headerValue: string | null | undefined,
-  etag: string
-): boolean {
-  if (typeof headerValue !== 'string' || headerValue.trim().length === 0) {
-    return false
-  }
-
-  const expected = normalizeEntityTag(etag)
-  const tokens = headerValue.split(',')
-
-  for (const rawToken of tokens) {
-    const token = rawToken.trim()
-    if (!token) continue
-    if (token === '*') return true
-    if (normalizeEntityTag(token) === expected) return true
-  }
-
-  return false
 }
 
 /**
@@ -270,33 +213,6 @@ export function parseBase64ImageDataUrl(
   return {
     mimeType: normalizedMime,
     base64Data,
-  }
-}
-
-/**
- * 校验非 Data URL 图片重定向目标：
- * 仅允许合法 https:// 外链或以单斜杠开头的安全站内路径，拒绝 http://、//、javascript: 等。
- */
-export function classifyExternalImageRedirect(imageUrl: string): string | null {
-  if (typeof imageUrl !== 'string') return null
-  const trimmed = imageUrl.trim()
-  if (!trimmed || /[\u0000-\u001f\u007f\\]/.test(trimmed)) {
-    return null
-  }
-
-  if (trimmed.startsWith('/')) {
-    if (trimmed.startsWith('//')) return null
-    return trimmed
-  }
-
-  try {
-    const parsed = new URL(trimmed)
-    if (parsed.protocol !== 'https:') {
-      return null
-    }
-    return parsed.toString()
-  } catch {
-    return null
   }
 }
 

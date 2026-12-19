@@ -1,33 +1,36 @@
-import { cache } from 'react';
-import { prisma } from './prisma';
+import { getServerSession } from 'next-auth/next'
+import { NextResponse } from 'next/server'
+import { authOptions } from './auth'
+import { prisma } from './prisma'
+import { PRIVATE_IMAGE_CACHE_CONTROL } from './private-image-headers'
 
-/**
- * 公开分享页允许读取的最小字段白名单。
- * 不包含 userId / prompt / locationLat / locationLng 等私有字段。
- */
-export const PUBLIC_IMAGE_SELECT = {
-  id: true,
-  imageUrl: true,
-  location: true,
-  createdAt: true,
-} as const;
+export async function activeImageUser() {
+  const session = await getServerSession(authOptions)
+  const id = session?.user?.id
+  if (!id) return null
+  return (await prisma.user.findUnique({ where: { id }, select: { id: true } }))?.id ?? null
+}
 
-export type PublicImage = {
-  id: string;
-  imageUrl: string;
-  location: string;
-  createdAt: Date;
-};
+export const privateImageHeaders = {
+  'Cache-Control': PRIVATE_IMAGE_CACHE_CONTROL,
+  'Vary': 'Cookie',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+  'Referrer-Policy': 'no-referrer',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Robots-Tag': 'noindex, nofollow',
+}
 
-/**
- * 按主键读取一张可供公开分享的图片（使用 React cache() 实现单次请求级去重）。
- * 未找到返回 null（页面据此渲染 404），数据库异常向上抛出，不伪装成 404。
- */
-export const getPublicImage = cache(async (id: string): Promise<PublicImage | null> => {
-  if (!id) return null;
+export function imageJson(body: unknown, status = 200) {
+  return NextResponse.json(body, { status, headers: privateImageHeaders })
+}
 
-  return prisma.generatedImage.findUnique({
-    where: { id },
-    select: PUBLIC_IMAGE_SELECT,
-  });
-});
+export function imageError(status: number, code: string) {
+  return imageJson({ success: false, error: { code } }, status)
+}
+
+export function isSameOrigin(request: Request) {
+  const origin = request.headers.get('origin')
+  const site = request.headers.get('sec-fetch-site')
+  return (!site || site === 'same-origin' || site === 'none') &&
+    (origin === null || origin === new URL(request.url).origin)
+}

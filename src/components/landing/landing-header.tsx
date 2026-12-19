@@ -100,6 +100,7 @@ export function LandingHeader({ selectedDestId }: LandingHeaderProps) {
             ))}
             <Link
               href="/gallery"
+              prefetch={false}
               className={styles.mobileNavLink}
               onClick={() => setMenuOpen(false)}
             >

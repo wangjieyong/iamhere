@@ -1,10 +1,6 @@
-import { AsyncLocalStorage } from 'async_hooks'
 import {
-  buildImageEtag,
-  classifyExternalImageRedirect,
   extractApiErrorMessage,
   getExtensionFromContentType,
-  matchesIfNoneMatch,
   mergeUniqueById,
   parseBase64ImageDataUrl,
   parseGalleryPagination,
@@ -61,32 +57,15 @@ describe('Gallery & image stream utility functions', () => {
   })
 
   describe('resolveGalleryImageUrls', () => {
-    it('maps null or data: URLs to binary stream endpoints', () => {
-      expect(resolveGalleryImageUrls('clx123', null)).toEqual({
-        imageUrl: '/api/gallery/clx123/image',
-        thumbnailUrl: '/api/gallery/clx123/image?w=480',
-      })
-      expect(resolveGalleryImageUrls('id/special', 'data:image/png;base64,YWJj')).toEqual({
-        imageUrl: '/api/gallery/id%2Fspecial/image',
-        thumbnailUrl: '/api/gallery/id%2Fspecial/image?w=480',
-      })
-    })
-
-    it('preserves external https:// and site-relative URLs', () => {
-      expect(
-        resolveGalleryImageUrls('clx123', 'https://cdn.example.com/a.webp')
-      ).toEqual({
-        imageUrl: 'https://cdn.example.com/a.webp',
-        thumbnailUrl: 'https://cdn.example.com/a.webp',
-      })
-      expect(resolveGalleryImageUrls('clx123', '/uploads/a.png')).toEqual({
-        imageUrl: '/uploads/a.png',
-        thumbnailUrl: '/uploads/a.png',
+    it('derives versioned application paths from the encoded id', () => {
+      expect(resolveGalleryImageUrls('id/with space')).toEqual({
+        imageUrl: '/api/gallery/id%2Fwith%20space/image?v=2',
+        thumbnailUrl: '/api/gallery/id%2Fwith%20space/image?v=2&w=480',
       })
     })
   })
 
-  describe('parseThumbnailWidth & ETag helpers', () => {
+  describe('parseThumbnailWidth', () => {
     it('accepts only whitelisted positive integer widths', () => {
       expect(parseThumbnailWidth('480')).toBe(480)
       expect(parseThumbnailWidth('800')).toBe(800)
@@ -98,22 +77,9 @@ describe('Gallery & image stream utility functions', () => {
       expect(parseThumbnailWidth('-480')).toBeNull()
     })
 
-    it('builds variant-specific ETags and matches If-None-Match per RFC 9110', () => {
-      const origTag = buildImageEtag('abc', null)
-      const thumbTag = buildImageEtag('abc', 480)
-      expect(origTag).toBe('"img-abc-orig"')
-      expect(thumbTag).toBe('"img-abc-w480"')
-
-      expect(matchesIfNoneMatch('"img-abc-w480"', thumbTag)).toBe(true)
-      expect(matchesIfNoneMatch('W/"img-abc-w480"', thumbTag)).toBe(true)
-      expect(matchesIfNoneMatch('"other", W/"img-abc-w480"', thumbTag)).toBe(true)
-      expect(matchesIfNoneMatch('*', thumbTag)).toBe(true)
-      expect(matchesIfNoneMatch('"img-abc-orig"', thumbTag)).toBe(false)
-      expect(matchesIfNoneMatch(null, thumbTag)).toBe(false)
-    })
   })
 
-  describe('parseBase64ImageDataUrl & classifyExternalImageRedirect', () => {
+  describe('parseBase64ImageDataUrl', () => {
     it('parses safe raster image Data URLs and rejects SVG or malformed payloads', () => {
       expect(parseBase64ImageDataUrl('data:image/png;base64,YWJjZA==')).toEqual({
         mimeType: 'image/png',
@@ -130,16 +96,6 @@ describe('Gallery & image stream utility functions', () => {
       expect(parseBase64ImageDataUrl('data:image/png;base64,====')).toBeNull()
     })
 
-    it('allows only https:// or single-slash relative redirects', () => {
-      expect(classifyExternalImageRedirect('https://cdn.example.com/p.png')).toBe(
-        'https://cdn.example.com/p.png'
-      )
-      expect(classifyExternalImageRedirect('/uploads/p.png')).toBe('/uploads/p.png')
-      expect(classifyExternalImageRedirect('http://cdn.example.com/p.png')).toBeNull()
-      expect(classifyExternalImageRedirect('//evil.example.com/p.png')).toBeNull()
-      expect(classifyExternalImageRedirect('/\\evil.example.com')).toBeNull()
-      expect(classifyExternalImageRedirect('javascript:alert(1)')).toBeNull()
-    })
   })
 
   describe('frontend & logging helpers', () => {
@@ -195,73 +151,6 @@ describe('Gallery & image stream utility functions', () => {
       expect(sanitized).toContain('[REDACTED_DATA_URL]')
       expect(sanitized).not.toContain(secret)
     })
-  })
-})
-
-describe('getPublicImage request-level deduplication via React cache()', () => {
-  it('deduplicates repeated calls with the same id within one server request scope', async () => {
-    const requestStore = new AsyncLocalStorage<Map<string, unknown>>()
-    const mockFindUnique = jest.fn()
-
-    let getPublicImageIsolated!: (id: string) => Promise<unknown>
-
-    jest.isolateModules(() => {
-      jest.doMock('react', () => {
-        const actual = jest.requireActual('react')
-        return {
-          ...actual,
-          cache: <T extends (...args: unknown[]) => unknown>(fn: T): T => {
-            return ((...args: unknown[]) => {
-              const store = requestStore.getStore()
-              if (!store) return fn(...args)
-              const key = JSON.stringify(args)
-              if (store.has(key)) return store.get(key)
-              const result = fn(...args)
-              store.set(key, result)
-              return result
-            }) as T
-          },
-        }
-      })
-      jest.doMock('@/lib/prisma', () => ({
-        prisma: {
-          generatedImage: {
-            findUnique: mockFindUnique,
-          },
-        },
-      }))
-
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const galleryModule = require('@/lib/gallery')
-      getPublicImageIsolated = galleryModule.getPublicImage
-    })
-
-    const mockRow = {
-      id: 'share-1',
-      imageUrl: 'data:image/png;base64,YWJj',
-      location: 'Mount Fuji',
-      createdAt: new Date('2026-03-01T00:00:00.000Z'),
-    }
-    mockFindUnique.mockResolvedValue(mockRow)
-
-    // Simulate a single RSC request calling getPublicImage in both generateMetadata and Page
-    await requestStore.run(new Map(), async () => {
-      const [metaResult, pageResult] = await Promise.all([
-        getPublicImageIsolated('share-1'),
-        getPublicImageIsolated('share-1'),
-      ])
-      expect(metaResult).toEqual(mockRow)
-      expect(pageResult).toEqual(mockRow)
-      expect(mockFindUnique).toHaveBeenCalledTimes(1)
-    })
-
-    // A separate server request starts a fresh cache scope
-    await requestStore.run(new Map(), async () => {
-      await getPublicImageIsolated('share-1')
-      expect(mockFindUnique).toHaveBeenCalledTimes(2)
-    })
-
-    jest.resetModules()
   })
 })
 

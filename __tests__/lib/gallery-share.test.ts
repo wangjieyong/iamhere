@@ -1,53 +1,34 @@
-import { getPublicImage, PUBLIC_IMAGE_SELECT } from '@/lib/gallery'
+/** @jest-environment node */
+import { activeImageUser, isSameOrigin } from '@/lib/gallery'
+import { getServerSession } from 'next-auth/next'
 import { prisma } from '@/lib/prisma'
 
-jest.mock('@/lib/prisma', () => ({
-  prisma: {
-    generatedImage: {
-      findUnique: jest.fn(),
-    },
-  },
-}))
+jest.mock('@/lib/auth', () => ({ authOptions: {} }))
+jest.mock('next-auth/next', () => ({ getServerSession: jest.fn() }))
+jest.mock('@/lib/prisma', () => ({ prisma: { user: { findUnique: jest.fn() } } }))
 
-const mockFindUnique = prisma.generatedImage.findUnique as jest.MockedFunction<
-  typeof prisma.generatedImage.findUnique
->
+const session = getServerSession as jest.Mock
+const user = prisma.user.findUnique as jest.Mock
 
-describe('getPublicImage', () => {
-  beforeEach(() => jest.clearAllMocks())
+beforeEach(() => jest.resetAllMocks())
 
-  it('returns only share-safe fields by primary key', async () => {
-    const row = {
-      id: 'img1',
-      imageUrl: 'data:image/png;base64,abc',
-      location: 'Tokyo Tower',
-      createdAt: new Date('2026-01-01'),
-    }
-    mockFindUnique.mockResolvedValue(row as never)
+test('requires a current account and never infers identity from an email', async () => {
+  session.mockResolvedValue({ user: { email: 'owner@example.test' } })
+  expect(await activeImageUser()).toBeNull()
+  expect(user).not.toHaveBeenCalled()
+  session.mockResolvedValue({ user: { id: 'deleted-user', email: 'owner@example.test' } })
+  user.mockResolvedValue(null)
+  expect(await activeImageUser()).toBeNull()
+  expect(user).toHaveBeenCalledWith({ where: { id: 'deleted-user' }, select: { id: true } })
+})
 
-    await expect(getPublicImage('img1')).resolves.toEqual(row)
-    expect(mockFindUnique).toHaveBeenCalledWith({
-      where: { id: 'img1' },
-      select: PUBLIC_IMAGE_SELECT,
-    })
-    expect(PUBLIC_IMAGE_SELECT).not.toHaveProperty('userId')
-    expect(PUBLIC_IMAGE_SELECT).not.toHaveProperty('prompt')
-    expect(PUBLIC_IMAGE_SELECT).not.toHaveProperty('locationLat')
-    expect(PUBLIC_IMAGE_SELECT).not.toHaveProperty('locationLng')
-  })
-
-  it('returns null for an unknown id', async () => {
-    mockFindUnique.mockResolvedValue(null)
-    await expect(getPublicImage('missing')).resolves.toBeNull()
-  })
-
-  it('does not query for an empty id', async () => {
-    await expect(getPublicImage('')).resolves.toBeNull()
-    expect(mockFindUnique).not.toHaveBeenCalled()
-  })
-
-  it('propagates database errors instead of turning them into 404', async () => {
-    mockFindUnique.mockRejectedValue(new Error('db down'))
-    await expect(getPublicImage('img1')).rejects.toThrow('db down')
-  })
+test('rejects cross-site and same-site cross-origin mutations', () => {
+  for (const [origin, site] of [['https://elsewhere.test', 'cross-site'], ['https://other.example.test', 'same-site']]) {
+    expect(isSameOrigin(new Request('https://example.test/api/generate', {
+      headers: { origin, 'sec-fetch-site': site },
+    }))).toBe(false)
+  }
+  expect(isSameOrigin(new Request('https://example.test/api/generate', {
+    headers: { origin: 'https://example.test', 'sec-fetch-site': 'same-origin' },
+  }))).toBe(true)
 })

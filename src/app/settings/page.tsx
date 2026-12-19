@@ -8,6 +8,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { User, Globe, LogOut, Camera, Download, Trash2, Settings as SettingsIcon, BarChart3 } from 'lucide-react';
 import { useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { USER_LIMITS } from '@/lib/constants';
+import { invalidatePrivateImages } from '@/hooks/private-image-session';
 import { useTranslation } from '@/hooks/use-translation';
 
 // 临时内联组件定义，避免导入问题
@@ -251,6 +252,7 @@ export default function SettingsPage() {
   };
 
   const handleSignOut = async () => {
+    invalidatePrivateImages('signout');
     await signOut({ callbackUrl: '/' });
   };
 
@@ -267,14 +269,21 @@ export default function SettingsPage() {
             method: 'DELETE',
           });
           
-          if (response.ok) {
-            await signOut({ callbackUrl: '/' });
-          } else {
-            alert(t('error.serverError'));
+          if (!response.ok) {
+            alert(t('gallery.deleteFailed'));
+            return;
           }
-        } catch (error) {
-          console.error('Failed to delete account:', error);
-          alert(t('error.serverError'));
+          invalidatePrivateImages('signout');
+          try {
+            sessionStorage.setItem('private-image-account-deletion', response.status === 202 ? 'pending' : 'complete');
+          } catch {
+            if (response.status === 202) alert(t('settings.cleanupPending'));
+          }
+          // The account has been revoked server-side even if sign-out's browser request fails.
+          await signOut({ redirect: false, callbackUrl: '/' }).catch(() => undefined);
+          window.location.replace('/');
+        } catch {
+          alert(t('gallery.deleteFailed'));
         }
       }
     });

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useRef, Suspense } from "react"
+import { useState, useEffect, useRef, Suspense, type RefObject } from "react"
 import { useSession } from "next-auth/react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Camera, Sparkles, Download, ArrowLeft, Check } from "lucide-react"
@@ -10,6 +10,7 @@ import { Loading, LoadingOverlay } from "@/components/ui/loading"
 import { ImageUpload } from "@/components/ui/image-upload"
 import { MapSelector } from "@/components/ui/map-selector"
 import { UserAvatar } from "@/components/ui/user-avatar"
+import { PrivateImageSession, imageSessionMatches } from "@/hooks/private-image-session"
 import { useTranslation } from "@/hooks/use-translation"
 import { ASPECT_RATIO_OPTIONS, type AspectRatioOption } from "@/lib/constants"
 import { ErrorCode } from "@/lib/error-handler"
@@ -80,6 +81,9 @@ async function readAiServiceErrorMessage(
 ): Promise<string> {
   try {
     const data = await response.json()
+    const code = data?.error?.code
+    if (code === "SAVE_FAILED") return translate("create.saveFailed")
+    if (code === "SAVE_UNKNOWN") return translate("create.saveUnknown")
     const reason = data?.error?.reason
     if (typeof reason === "string") {
       const messageKey = AI_SERVICE_REASON_MESSAGE_KEYS[reason]
@@ -111,6 +115,32 @@ function CreatePageContent() {
   const { status } = useSession()
   const router = useRouter()
   const searchParams = useSearchParams()
+  const { t } = useTranslation()
+  const pendingSaveOwner = useRef<string | null>(null)
+  useEffect(() => {
+    if (status === "unauthenticated") {
+      const query = searchParams.toString()
+      const currentPath = `/create${query ? `?${query}` : ""}`
+      router.push(`/auth/signin?callbackUrl=${encodeURIComponent(currentPath)}`)
+    }
+  }, [status, router, searchParams])
+
+  return (
+    <PrivateImageSession
+      retainWhileHidden
+      fallback={<Loading text={t(status === "unauthenticated" ? "create.redirecting" : "create.loading")} />}
+    >
+      {scope => <CreateForm {...scope} pendingSaveOwner={pendingSaveOwner} />}
+    </PrivateImageSession>
+  )
+}
+
+function CreateForm({ userId, signal, pendingSaveOwner }: {
+  userId: string
+  signal: AbortSignal
+  pendingSaveOwner: RefObject<string | null>
+}) {
+  const searchParams = useSearchParams()
   const { t, locale, isInitialized } = useTranslation()
   // 未配置 Mapbox Token 时地点服务不可用，禁止生成
   const mapboxAvailable = isMapboxConfigured()
@@ -123,6 +153,7 @@ function CreatePageContent() {
   const [isGenerating, setIsGenerating] = useState(false)
   const [generatedImage, setGeneratedImage] = useState<GeneratedImage | null>(null)
   const [error, setError] = useState<string>("")
+  const [saveUnconfirmed, setSaveUnconfirmed] = useState(() => pendingSaveOwner.current === userId)
   const originalUrlRef = useRef<string | null>(null)
 
   const revokeOriginalImageUrl = () => {
@@ -142,19 +173,10 @@ function CreatePageContent() {
     }
   }, [])
 
-  // 处理认证状态：未登录时携带当前完整查询串回跳，登录后不丢失目的地
-  useEffect(() => {
-    if (status === "unauthenticated") {
-      const query = searchParams.toString()
-      const currentPath = `/create${query ? `?${query}` : ""}`
-      router.push(`/auth/signin?callbackUrl=${encodeURIComponent(currentPath)}`)
-    }
-  }, [status, router, searchParams])
-
   // 已登录且 Mapbox 可用时，按 ?dest=<id> 初始化预填地点。
   // 仅执行一次；无 Token 时直接返回，禁止绕过地点服务不可用的拦截。
   useEffect(() => {
-    if (status !== "authenticated" || !mapboxAvailable || !isInitialized) {
+    if (!mapboxAvailable || !isInitialized) {
       return
     }
     if (hasHandledInitialDestinationRef.current) {
@@ -165,16 +187,7 @@ function CreatePageContent() {
     if (location) {
       setSelectedLocation(location)
     }
-  }, [status, mapboxAvailable, isInitialized, searchParams, locale])
-
-  // 如果未登录，显示加载状态
-  if (status === "loading") {
-    return <Loading text={t('create.loading')} />
-  }
-
-  if (status === "unauthenticated") {
-    return <Loading text={t('create.redirecting')} />
-  }
+  }, [mapboxAvailable, isInitialized, searchParams, locale])
 
   const handleImageSelect = (file: File) => {
     setSelectedImage(file)
@@ -206,6 +219,7 @@ function CreatePageContent() {
 
     setIsGenerating(true)
     setError("")
+    setSaveUnconfirmed(false)
 
     try {
       // 验证selectedImage是否为有效的File对象
@@ -221,13 +235,18 @@ function CreatePageContent() {
         formData.append("aspectRatio", selectedAspectRatio)
       }
 
+      pendingSaveOwner.current = userId
       const response = await fetch("/api/generate", {
         method: "POST",
         body: formData,
         credentials: "include",
+        cache: "no-store",
+        signal,
       })
 
+      if (signal.aborted) return
       if (!response.ok) {
+        pendingSaveOwner.current = null
         if (response.status === 401) {
           throw new Error(t('create.loginRequired'))
         } else if (response.status === 429) {
@@ -247,6 +266,8 @@ function CreatePageContent() {
         throw new Error(t('error.unknownError'))
       }
 
+      if (signal.aborted) return
+      pendingSaveOwner.current = null
       const id = resolveGeneratedImageId(result)
       if (id === null) {
         console.warn('[create] generated image id missing', result)
@@ -266,10 +287,15 @@ function CreatePageContent() {
       })
 
     } catch (error) {
+      if (signal.aborted) return
       console.error("Generation error:", error)
-      setError(error instanceof Error ? error.message : t('error.unknownError'))
+      if (pendingSaveOwner.current === userId) {
+        setSaveUnconfirmed(true)
+      } else {
+        setError(error instanceof Error ? error.message : t('error.unknownError'))
+      }
     } finally {
-      setIsGenerating(false)
+      if (!signal.aborted) setIsGenerating(false)
     }
   }
 
@@ -280,11 +306,14 @@ function CreatePageContent() {
     const anchor = document.createElement("a")
 
     try {
-      const response = await fetch(generatedImage.url)
+      const url = new URL(generatedImage.url, window.location.origin)
+      url.searchParams.set("download", "1")
+      const response = await fetch(url.pathname + url.search, { cache: "no-store", signal })
       if (!response.ok) {
         throw new Error("download failed")
       }
       const blob = await response.blob()
+      if (!await imageSessionMatches(userId, signal) || document.visibilityState === "hidden") return
       blobUrl = window.URL.createObjectURL(blob)
       anchor.href = blobUrl
       anchor.download = buildDownloadFilename(
@@ -296,6 +325,7 @@ function CreatePageContent() {
       document.body.appendChild(anchor)
       anchor.click()
     } catch (error) {
+      if (signal.aborted) return
       console.error("Download error:", error)
       setError(t('create.downloadFailed'))
     } finally {
@@ -456,9 +486,9 @@ function CreatePageContent() {
               </fieldset>
 
               {/* 错误信息 */}
-              {error && (
+              {(error || saveUnconfirmed) && (
                 <div className="mt-6 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700">
-                  {error}
+                  {error || t('create.saveUnknown')}
                 </div>
               )}
 

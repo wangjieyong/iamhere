@@ -1,85 +1,42 @@
-import { renderToStaticMarkup } from 'react-dom/server';
+import { render, screen } from '@testing-library/react'
+import Page, { generateMetadata } from '@/app/gallery/[id]/page'
+import { activeImageUser } from '@/lib/gallery'
+import { prisma } from '@/lib/prisma'
 
-const mockGetPublicImage = jest.fn();
-const mockCookies = jest.fn();
-const mockNotFound = jest.fn(() => {
-  throw new Error('NEXT_NOT_FOUND');
-});
+jest.mock('@/lib/gallery', () => ({ activeImageUser: jest.fn() }))
+jest.mock('@/lib/prisma', () => ({ prisma: { generatedImage: { findFirst: jest.fn() } } }))
+jest.mock('@/app/gallery/[id]/private-gallery-detail', () => ({
+  PrivateGalleryDetail: ({ id }: { id: string }) => <div data-testid="detail">{id}</div>,
+}))
+jest.mock('next/navigation', () => ({ notFound: () => { throw new Error('NOT_FOUND') } }))
 
-jest.mock('@/lib/gallery', () => ({
-  getPublicImage: (...args: unknown[]) => mockGetPublicImage(...args),
-}));
+const user = activeImageUser as jest.Mock
+const find = prisma.generatedImage.findFirst as jest.Mock
+const props = { params: Promise.resolve({ id: 'synthetic-photo' }) }
 
-jest.mock('next/headers', () => ({
-  cookies: () => mockCookies(),
-}));
+beforeEach(() => jest.resetAllMocks())
 
-jest.mock('next/navigation', () => ({
-  notFound: () => mockNotFound(),
-}));
+test('old detail URL and metadata both require a live owner', async () => {
+  user.mockResolvedValue(null)
+  await expect(Page(props)).rejects.toThrow('NOT_FOUND')
+  await expect(generateMetadata(props)).rejects.toThrow('NOT_FOUND')
+  expect(find).not.toHaveBeenCalled()
 
-import PublicGalleryPage, { generateMetadata } from '@/app/gallery/[id]/page';
+  user.mockResolvedValue('other-account')
+  find.mockResolvedValue(null)
+  await expect(Page(props)).rejects.toThrow('NOT_FOUND')
+  await expect(generateMetadata(props)).rejects.toThrow('NOT_FOUND')
+  expect(find).toHaveBeenCalledWith({
+    where: { id: 'synthetic-photo', userId: 'other-account' }, select: { id: true },
+  })
+})
 
-describe('/gallery/[id] public share page branding & metadata', () => {
-  const sampleImage = {
-    id: 'img-public-1',
-    imageUrl: '/api/gallery/img-public-1/image',
-    location: 'Kyoto, Japan',
-    createdAt: new Date('2026-04-01T08:00:00.000Z'),
-  };
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-    mockCookies.mockResolvedValue({
-      get: (name: string) => (name === 'locale' ? { value: 'en' } : undefined),
-    });
-  });
-
-  it('includes SnapThere branding and keeps noindex/nofollow in metadata for an existing image', async () => {
-    mockGetPublicImage.mockResolvedValue(sampleImage);
-
-    const meta = await generateMetadata({
-      params: Promise.resolve({ id: 'img-public-1' }),
-    });
-
-    expect(meta.title).toContain('Kyoto, Japan');
-    expect(meta.title).toMatch(/· SnapThere$/);
-    expect(meta.robots).toEqual({
-      index: false,
-      follow: false,
-      googleBot: { index: false, follow: false },
-    });
-    expect(meta.openGraph).toEqual(
-      expect.objectContaining({
-        siteName: 'SnapThere',
-        title: meta.title,
-      })
-    );
-  });
-
-  it('includes SnapThere suffix and noindex in metadata when the image is not found', async () => {
-    mockGetPublicImage.mockResolvedValue(null);
-
-    const meta = await generateMetadata({
-      params: Promise.resolve({ id: 'missing-id' }),
-    });
-
-    expect(meta.title).toMatch(/· SnapThere$/);
-    expect(meta.robots).toEqual({ index: false, follow: false });
-  });
-
-  it('renders a SnapThere header link to home and exposes no PII', async () => {
-    mockGetPublicImage.mockResolvedValue(sampleImage);
-
-    const element = await PublicGalleryPage({
-      params: Promise.resolve({ id: 'img-public-1' }),
-    });
-    const html = renderToStaticMarkup(element);
-
-    expect(html).toContain('SnapThere');
-    expect(html).toContain('href="/"');
-    expect(html).toContain('Kyoto, Japan');
-    expect(html).not.toContain('email');
-    expect(html).not.toContain('userId');
-  });
-});
+test('renders only a detail shell and generic metadata for its owner', async () => {
+  user.mockResolvedValue('owner')
+  find.mockResolvedValue({ id: 'synthetic-photo' })
+  render(await Page(props))
+  expect(screen.getByTestId('detail')).toHaveTextContent('synthetic-photo')
+  expect(await generateMetadata(props)).toEqual({
+    title: 'SnapThere', robots: { index: false, follow: false }, openGraph: null, twitter: null,
+  })
+})

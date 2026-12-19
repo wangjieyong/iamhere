@@ -21,7 +21,6 @@ export { ALLOWED_ASPECT_RATIOS, type ImageAspectRatio };
 // 不要回退到已退役的 *-preview 模型（推荐回滚备选：gemini-nano-banana-2.1）。
 const DEFAULT_IMAGE_MODEL = 'gemini-nano-banana-3';
 const MODEL_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-const DEFAULT_IMAGE_MIME_TYPE = 'image/png';
 // 成图必须能被 /api/gallery/[id]/image 读取并转码：复用图库流接口的光栅图白名单，
 // 显式拒绝 image/svg+xml 等可携带脚本的非光栅类型。
 const ALLOWED_OUTPUT_MIME_TYPES: readonly string[] =
@@ -145,12 +144,12 @@ export function getImageModelName(): string {
   return process.env.GEMINI_IMAGE_MODEL?.trim() || DEFAULT_IMAGE_MODEL;
 }
 
-// 规范化模型返回的成图 MIME：缺失/空值回退 PNG，image/jpg 归一化为 image/jpeg，
+// 规范化模型返回的成图 MIME：缺失或空值交给保存边界按内容识别，image/jpg 归一化为 image/jpeg，
 // 其余非白名单类型返回 null（调用方必须跳过该 part，不得改成 PNG 入库）。
-function normalizeOutputMimeType(value?: string | null): string | null {
+function normalizeOutputMimeType(value?: string | null): string | null | undefined {
   const normalized = value?.trim().toLowerCase();
   if (!normalized) {
-    return DEFAULT_IMAGE_MIME_TYPE;
+    return undefined;
   }
 
   const canonical = normalized === 'image/jpg' ? 'image/jpeg' : normalized;
@@ -378,7 +377,7 @@ export async function generateImage(request: ImageGenerationRequest): Promise<Im
         continue;
       }
       const normalizedMimeType = normalizeOutputMimeType(part.inlineData.mimeType);
-      if (!normalizedMimeType) {
+      if (normalizedMimeType === null) {
         filteredImageParts += 1;
         continue;
       }

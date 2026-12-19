@@ -1,5 +1,6 @@
 "use client"
 
+import { invalidatePrivateImages } from "@/hooks/private-image-session"
 import { useState, useRef, useEffect } from "react"
 import { useSession, signOut } from "next-auth/react"
 import { User, LogOut, Settings } from "lucide-react"
@@ -104,6 +105,7 @@ export function UserAvatar({ theme = "light" }: UserAvatarProps = {}) {
   }
 
   const handleSignOut = async () => {
+    invalidatePrivateImages("signout")
     await signOut({ callbackUrl: "/" })
   }
 
@@ -161,6 +163,7 @@ export function UserAvatar({ theme = "light" }: UserAvatarProps = {}) {
           <div className="p-1">
             <Link
               href="/gallery"
+              prefetch={false}
               className={MENU_ITEM_CLASS[theme]}
               onClick={() => setIsOpen(false)}
             >

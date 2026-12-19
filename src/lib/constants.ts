@@ -194,8 +194,6 @@ export const GALLERY_CONFIG = {
     DEFAULT_THUMBNAIL_WIDTH: 480,
     ALLOWED_WIDTHS: [480, 800] as const,
     WEBP_QUALITY: 80,
-    CACHE_MAX_AGE_SECONDS: 31536000, // 1年强缓存 (immutable)
-    FALLBACK_CACHE_MAX_AGE_SECONDS: 300, // 5分钟降级缓存
     ALLOWED_MIME_TYPES: [
       'image/png',
       'image/jpeg',

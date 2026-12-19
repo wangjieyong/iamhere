@@ -1,10 +1,13 @@
-import { NextRequest, NextResponse } from "next/server"
+import type { NextRequest } from "next/server"
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { AppError, ErrorCode, createErrorResponse, logError, validators } from "@/lib/error-handler"
 import { generateImage, ImageGenerationRequest } from "@/lib/gemini"
-import { Prisma } from "@prisma/client"
+import { imageError, imageJson, isSameOrigin } from "@/lib/gallery"
+import { identifyImage, privateImageStore } from "@/lib/private-image-storage"
+import { savePrivateImage } from "@/lib/save-private-image"
+import { resolveGalleryImageUrls } from "@/lib/utils"
 import { USER_LIMITS, type ImageAspectRatio } from "@/lib/constants"
 
 interface User {
@@ -21,12 +24,13 @@ interface User {
 
 export async function POST(request: NextRequest) {
   try {
+    if (!isSameOrigin(request)) return imageError(403, "FORBIDDEN")
     // 检查用户认证
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {
       const error = new AppError(ErrorCode.UNAUTHORIZED, 'Authentication required', 401)
       const errorResponse = createErrorResponse(error, 'zh')
-      return NextResponse.json(errorResponse, { status: 401 })
+      return imageJson(errorResponse, 401)
     }
 
     // 获取用户信息 - 使用用户ID而不是email（支持Twitter用户）
@@ -38,7 +42,7 @@ export async function POST(request: NextRequest) {
     if (!user) {
       const error = new AppError(ErrorCode.UNAUTHORIZED, 'User not found', 404)
       const errorResponse = createErrorResponse(error, 'zh')
-      return NextResponse.json(errorResponse, { status: 404 })
+      return imageJson(errorResponse, 404)
     }
 
     // 检查今日使用次数
@@ -56,11 +60,12 @@ export async function POST(request: NextRequest) {
     if (currentUsageCount >= USER_LIMITS.DAILY_GENERATION_LIMIT) {
       const error = new AppError(ErrorCode.DAILY_LIMIT_EXCEEDED, 'Daily limit exceeded', 429)
       const errorResponse = createErrorResponse(error, 'zh')
-      return NextResponse.json(errorResponse, { status: 429 })
+      return imageJson(errorResponse, 429)
     }
 
     // 解析请求数据
-    const formData = await request.formData()
+    const formData = await request.formData().catch(() => null)
+    if (!formData) return imageError(400, "INVALID_IMAGE_FORMAT")
     const imageFile = formData.get("image")
     const locationData = formData.get("location")
     const aspectRatioData = formData.get("aspectRatio")
@@ -68,7 +73,7 @@ export async function POST(request: NextRequest) {
     if (!(imageFile instanceof File) || imageFile.size === 0) {
       const error = new AppError(ErrorCode.INVALID_IMAGE_FORMAT, 'Image file is required', 400)
       const errorResponse = createErrorResponse(error, 'zh')
-      return NextResponse.json(errorResponse, { status: 400 })
+      return imageJson(errorResponse, 400)
     }
 
     // 在解析大文件、调用模型或写入数据库前，先拒绝非法 MIME / 超限文件 / 非法画幅。
@@ -79,7 +84,7 @@ export async function POST(request: NextRequest) {
     } catch (validationError) {
       if (validationError instanceof AppError) {
         const errorResponse = createErrorResponse(validationError, 'zh')
-        return NextResponse.json(errorResponse, { status: validationError.statusCode })
+        return imageJson(errorResponse, validationError.statusCode)
       }
       throw validationError
     }
@@ -87,7 +92,7 @@ export async function POST(request: NextRequest) {
     if (typeof locationData !== "string" || !locationData.trim()) {
       const error = new AppError(ErrorCode.LOCATION_REQUIRED, 'Location data is required', 400)
       const errorResponse = createErrorResponse(error, 'zh')
-      return NextResponse.json(errorResponse, { status: 400 })
+      return imageJson(errorResponse, 400)
     }
 
     let location
@@ -98,12 +103,19 @@ export async function POST(request: NextRequest) {
     } catch (error) {
       if (error instanceof AppError) {
         const errorResponse = createErrorResponse(error, 'zh')
-        return NextResponse.json(errorResponse, { status: error.statusCode })
+        return imageJson(errorResponse, error.statusCode)
       }
 
       const locationError = new AppError(ErrorCode.LOCATION_REQUIRED, 'Invalid location data format', 400)
       const errorResponse = createErrorResponse(locationError, 'zh')
-      return NextResponse.json(errorResponse, { status: 400 })
+      return imageJson(errorResponse, 400)
+    }
+
+    let store
+    try {
+      store = privateImageStore()
+    } catch {
+      return imageError(503, "SAVE_FAILED")
     }
 
     // 将文件转换为base64
@@ -149,113 +161,37 @@ export async function POST(request: NextRequest) {
       if (result.errorReason) {
         errorResponse.error.reason = result.errorReason
       }
-      return NextResponse.json(errorResponse, { status })
+      return imageJson(errorResponse, status)
     }
 
-    const mimeType = result.mimeType || 'image/png'
-    const imageUrl = `data:${mimeType};base64,${result.imageData}`
-
-    // 保存生成记录到数据库（与每日额度更新同一事务）
-    let generatedImage
+    let image
     try {
-      generatedImage = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-        const newImage = await tx.generatedImage.create({
-          data: {
-            userId: user.id,
-            imageUrl,
-            prompt: basePrompt,
-            location: location.address,
-            locationLat: location.lat,
-            locationLng: location.lng,
-          }
-        })
-
-        await tx.dailyUsage.upsert({
-          where: {
-            userId_date: {
-              userId: user.id,
-              date: today
-            }
-          },
-          update: {
-            count: {
-              increment: 1
-            }
-          },
-          create: {
-            userId: user.id,
-            date: today,
-            count: 1
-          }
-        })
-
-        return newImage
-      })
-    } catch (dbError) {
-      logError(dbError as Error, {
-        endpoint: '/api/generate',
-        userId: user.id,
-        operation: 'database_save'
-      })
-
-      const error = new AppError(ErrorCode.DATABASE_ERROR, 'Failed to save generated image', 503)
-      const errorResponse = createErrorResponse(error, 'zh')
-      return NextResponse.json(errorResponse, { status: 503 })
+      image = await identifyImage(Buffer.from(result.imageData, 'base64'), result.mimeType)
+    } catch {
+      return imageError(503, "SAVE_FAILED")
     }
 
-    // 返回成功响应：顶层 id 与 generatedImage.id 一致，兼容旧调用方；
-    // 仅在顶层保留唯一一份 imageUrl Base64，避免嵌套 generatedImage 重复传输图片载荷。
-    return NextResponse.json({
-      success: true,
-      id: generatedImage?.id ?? null,
-      imageUrl,
+    const saved = await savePrivateImage(store, image, {
+      userId: user.id,
       prompt: basePrompt,
-      remainingUsage: Math.max(
-        0,
-        USER_LIMITS.DAILY_GENERATION_LIMIT - (currentUsageCount + 1)
-      ),
-      generatedImage: generatedImage && {
-        id: generatedImage.id,
-        userId: generatedImage.userId,
-        prompt: generatedImage.prompt,
-        location: generatedImage.location,
-        locationLat: generatedImage.locationLat,
-        locationLng: generatedImage.locationLng,
-        createdAt: generatedImage.createdAt,
-      },
-    })
-
-  } catch (error) {
-    console.error("Generation API error:", error)
-
-    // 使用统一错误处理机制
-    logError(error as Error, {
-      endpoint: '/api/generate'
-    })
-
-    if (error instanceof AppError) {
-      const errorResponse = createErrorResponse(error, 'zh')
-      return NextResponse.json(errorResponse, { status: error.statusCode })
+      location: location.address,
+      locationLat: location.lat,
+      locationLng: location.lng,
+    }, today)
+    if ("error" in saved) {
+      return imageError(saved.error === 'DAILY_LIMIT_EXCEEDED' ? 429 : 503, saved.error)
     }
 
-    // 处理特定类型的错误
-    if (error instanceof Error) {
-      if (error.message.includes('database') || error.message.includes('Prisma')) {
-        const dbError = new AppError(ErrorCode.DATABASE_ERROR, error.message, 503)
-        const errorResponse = createErrorResponse(dbError, 'zh')
-        return NextResponse.json(errorResponse, { status: 503 })
-      }
-
-      if (error.message.includes('FormData') || error.message.includes('File')) {
-        const fileError = new AppError(ErrorCode.INVALID_IMAGE_FORMAT, error.message, 400)
-        const errorResponse = createErrorResponse(fileError, 'zh')
-        return NextResponse.json(errorResponse, { status: 400 })
-      }
-    }
-
-    // 默认服务器错误
-    const defaultError = new AppError(ErrorCode.INTERNAL_SERVER_ERROR, 'Unexpected error', 500)
-    const errorResponse = createErrorResponse(defaultError, 'zh')
-    return NextResponse.json(errorResponse, { status: 500 })
+    const { generatedImage, count } = saved
+    return imageJson({
+      success: true,
+      id: generatedImage.id,
+      imageUrl: resolveGalleryImageUrls(generatedImage.id).imageUrl,
+      prompt: basePrompt,
+      remainingUsage: Math.max(0, USER_LIMITS.DAILY_GENERATION_LIMIT - count),
+      generatedImage,
+    })
+  } catch {
+    return imageError(500, "INTERNAL_SERVER_ERROR")
   }
 }

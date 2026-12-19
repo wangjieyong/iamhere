@@ -1,7 +1,32 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
+import { PRIVATE_IMAGE_CACHE_CONTROL } from './lib/private-image-headers'
 
 export function middleware(request: NextRequest) {
+  let path = request.nextUrl.pathname
+  try {
+    for (let i = 0; i < 3 && path.includes('%'); i++) path = decodeURIComponent(path)
+  } catch {
+    return new NextResponse(null, { status: 404, headers: { 'Cache-Control': PRIVATE_IMAGE_CACHE_CONTROL } })
+  }
+  const segments: string[] = []
+  for (const segment of path.replace(/\\/g, '/').split('/')) {
+    if (segment === '..') segments.pop()
+    else if (segment && segment !== '.') segments.push(segment.toLowerCase())
+  }
+  if (segments[0] === 'uploads') {
+    return new NextResponse(null, { status: 404, headers: { 'Cache-Control': PRIVATE_IMAGE_CACHE_CONTROL } })
+  }
+  if (segments[0] === 'gallery') {
+    const response = NextResponse.next()
+    response.headers.set('Cache-Control', PRIVATE_IMAGE_CACHE_CONTROL)
+    response.headers.append('Vary', 'Cookie')
+    response.headers.set('Cross-Origin-Resource-Policy', 'same-origin')
+    response.headers.set('Referrer-Policy', 'no-referrer')
+    response.headers.set('X-Robots-Tag', 'noindex, nofollow')
+    return response
+  }
+
   // 🚨 重要：跳过OAuth回调路径，避免干扰OAuth流程
   if (request.nextUrl.pathname.startsWith('/api/auth/callback')) {
     return NextResponse.next()

@@ -66,7 +66,12 @@ model VerificationToken {
 model GeneratedImage {
   id          String   @id @default(cuid())
   userId      String
-  imageUrl    String   // 生成图片的存储URL
+  imageUrl    String?  // 历史作品原有位置
+  originalKey String?  @unique
+  thumbnailKey String? @unique
+  mimeType    String?
+  byteLength  Int?
+  sha256      String?
   prompt      String   // AI生成提示词
   location    String   // 选择的地点地址
   locationLat Float?   // 纬度
@@ -91,4 +96,41 @@ model DailyUsage {
 
   @@unique([userId, date])
   @@index([userId, date])
+}
+
+enum ImageFileState {
+  WRITING
+  CLEANUP
+  DELETING
+}
+
+enum ImageFileKind {
+  ORIGINAL
+  THUMBNAIL
+  LEGACY_UPLOAD
+}
+
+model ImageFileTask {
+  id            String         @id @default(uuid())
+  imageId       String?
+  ownerId       String?
+  kind          ImageFileKind
+  locator       String         @unique
+  state         ImageFileState
+  writeToken    String?
+  claimToken    String?
+  leaseUntil    DateTime?
+  nextAttemptAt DateTime       @default(now())
+  attempts      Int            @default(0)
+  lastErrorCode String?
+
+  @@index([state, nextAttemptAt])
+  @@index([state, leaseUntil])
+  @@index([ownerId])
+  @@index([imageId])
+}
+
+model ImageCleanupCursor {
+  id    Int     @id
+  after String?
 }
