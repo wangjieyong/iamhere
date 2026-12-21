@@ -5,13 +5,17 @@ import { getSession, useSession } from 'next-auth/react'
 
 const SESSION_EVENT = 'private-image-session-changed'
 
-export function invalidatePrivateImages(action: 'refresh' | 'signout' = 'refresh') {
-  window.dispatchEvent(new CustomEvent(SESSION_EVENT, { detail: action }))
+export function broadcastPrivateImageRefresh(action: 'refresh' | 'signout' = 'refresh') {
   try {
     localStorage.setItem(SESSION_EVENT, `${action}:${crypto.randomUUID()}`)
   } catch {
-    // The originating tab still clears immediately when storage is unavailable.
+    // The originating tab still handles updates when storage is unavailable.
   }
+}
+
+export function invalidatePrivateImages(action: 'refresh' | 'signout' = 'refresh') {
+  window.dispatchEvent(new CustomEvent(SESSION_EVENT, { detail: action }))
+  broadcastPrivateImageRefresh(action)
 }
 
 export async function imageSessionMatches(userId: string, signal?: AbortSignal) {

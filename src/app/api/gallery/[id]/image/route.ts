@@ -68,7 +68,8 @@ export async function GET(request: Request, { params }: Context) {
       if (width !== null) {
         const bytes = await sharp(result.bytes).resize({ width, withoutEnlargement: true })
           .webp({ quality: GALLERY_CONFIG.IMAGE_STREAM.WEBP_QUALITY }).toBuffer().catch(() => null)
-        if (bytes) result = { bytes, mime: 'image/webp' }
+        if (!bytes) return imageError(503, 'PREVIEW_UNAVAILABLE')
+        result = { bytes, mime: 'image/webp' }
       }
     }
 

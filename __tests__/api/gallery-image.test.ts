@@ -70,6 +70,19 @@ test('legacy original streams exactly and previews stay proportional', async () 
   })
 })
 
+test('a failed legacy preview returns 503 PREVIEW_UNAVAILABLE and never substitutes original bytes', async () => {
+  const brokenOriginal = Buffer.from('not-a-valid-image-payload')
+  legacyLookup.mockResolvedValueOnce([
+    { imageUrl: `data:image/png;base64,${brokenOriginal.toString('base64')}` },
+  ])
+  const preview = await GET(request('?w=480'), props)
+  expect(preview.status).toBe(503)
+  expect(await preview.json()).toEqual({
+    success: false,
+    error: { code: 'PREVIEW_UNAVAILABLE' },
+  })
+})
+
 test('rejects an unmanaged historical URL without redirecting or including its locator', async () => {
   legacyLookup.mockResolvedValueOnce([{ imageUrl: 'https://unmanaged.example.test/photo.jpg' }])
   const response = await GET(request(), props)
