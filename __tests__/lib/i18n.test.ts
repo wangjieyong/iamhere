@@ -120,4 +120,45 @@ describe('i18n homepage keys and brand', () => {
       '不支持的画幅比例，请选择 3:4、1:1 或 16:9'
     )
   })
+
+  it('defines bilingual gallery map keys with no Chinese text in English values', () => {
+    const galleryMapKeys = [
+      'gallery.viewGrid',
+      'gallery.viewMap',
+      'gallery.viewSwitchLabel',
+      'gallery.map.title',
+      'gallery.map.markedCount',
+      'gallery.map.markedCountSingular',
+      'gallery.map.unmappedCount',
+      'gallery.map.unmappedCountSingular',
+      'gallery.map.emptyNoLocationTitle',
+      'gallery.map.emptyNoLocationDesc',
+      'gallery.map.backToGrid',
+      'gallery.map.loadFailed',
+      'gallery.map.fitAll',
+      'gallery.map.zoomIn',
+      'gallery.map.zoomOut',
+      'gallery.map.photoCount',
+      'gallery.map.photoCountSingular',
+      'gallery.map.clusterTitle',
+      'gallery.map.markerLabel',
+      'gallery.map.markerLabelSingular',
+      'gallery.map.clusterLabel',
+      'gallery.map.loadingDetail',
+      'gallery.map.detailLoadFailed',
+      'gallery.map.thumbnailPlaceholder',
+      'gallery.map.regionLabel',
+    ]
+
+    galleryMapKeys.forEach((key) => {
+      expect(translations.zh[key]).toBeDefined()
+      expect(translations.en[key]).toBeDefined()
+      expect(translations.zh[key].length).toBeGreaterThan(0)
+      expect(translations.en[key].length).toBeGreaterThan(0)
+      expect(/[\u3400-\u9fff]/.test(translations.en[key])).toBe(false)
+    })
+
+    expect(translations.zh['gallery.map.title']).toBe('我的旅行地图')
+    expect(translations.en['gallery.map.title']).toBe('My Travel Map')
+  })
 })

@@ -18,6 +18,9 @@ export const MAPBOX_CONFIG = {
   // 默认地图样式
   style: MAP_CONFIG.MAPBOX.DEFAULT_STYLE,
 
+  // 我的旅行地图浅色低饱和底图样式（不影响创作页默认样式）
+  galleryLightStyle: 'mapbox://styles/mapbox/light-v11',
+
   // 默认地图中心点（全球中心）
   defaultCenter: MAP_CONFIG.MAPBOX.DEFAULT_CENTER,
 

@@ -478,13 +478,7 @@ describe('GalleryPage (/gallery)', () => {
     // 2. Delete succeeds -> removes Santorini card and decrements total from 5 to 4
     mockFetch.mockResolvedValueOnce(
       createJsonResponse({ success: true, message: '图片删除成功' }, 200)
-    ).mockResolvedValueOnce(createJsonResponse({})).mockResolvedValueOnce(createJsonResponse({
-      images: [{
-        id: 'img-keep', imageUrl: '/api/gallery/img-keep/image', prompt: 'Prompt 2',
-        location: 'Athens', createdAt: '2026-02-02T00:00:00.000Z',
-      }],
-      total: 4, hasMore: false,
-    }))
+    )
 
     fireEvent.click(screen.getAllByTitle('Delete')[0])
     const confirmDeleteBtn2 = screen

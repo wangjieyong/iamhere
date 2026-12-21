@@ -61,19 +61,58 @@ test('refuses missing and non-owner images and cross-origin mutations', async ()
   expect(cleanup).not.toHaveBeenCalled()
 })
 
-test('owner-only detail exposes the placeholder status and date without private source fields', async () => {
+test('owner-only detail exposes prompt for normal photos and placeholder status without private source fields', async () => {
   details.mockResolvedValueOnce([{
-    id: 'image', location: 'fixture place', createdAt: '2025-01-01', historicalPlaceholder: true,
+    id: 'image',
+    location: 'Paris, France',
+    prompt: 'Golden hour at Eiffel Tower',
+    createdAt: '2026-02-01T10:00:00.000Z',
+    historicalPlaceholder: false,
+    userId: 'owner',
+  }])
+  const normalResponse = await GET(request, props)
+  expect(normalResponse.status).toBe(200)
+  expect(normalResponse.headers.get('cache-control')).toBe('private, no-store, max-age=0, must-revalidate')
+  expect(normalResponse.headers.get('vary')).toBe('Cookie')
+  expect(normalResponse.headers.get('cross-origin-resource-policy')).toBe('same-origin')
+  expect(normalResponse.headers.get('referrer-policy')).toBe('no-referrer')
+  expect(normalResponse.headers.get('x-content-type-options')).toBe('nosniff')
+  expect(normalResponse.headers.get('x-robots-tag')).toBe('noindex, nofollow')
+  expect(await normalResponse.json()).toEqual({
+    id: 'image',
+    location: 'Paris, France',
+    prompt: 'Golden hour at Eiffel Tower',
+    createdAt: '2026-02-01T10:00:00.000Z',
+    imageUrl: '/api/gallery/image/image?v=2',
+  })
+
+  details.mockResolvedValueOnce([{
+    id: 'image',
+    location: 'fixture place',
+    prompt: 'legacy secret prompt',
+    createdAt: '2025-01-01',
+    historicalPlaceholder: true,
   }])
   const response = await GET(request, props)
   expect(await response.json()).toEqual({ id: 'image', createdAt: '2025-01-01', status: 'historical-placeholder' })
   expect(response.headers.get('cache-control')).toContain('no-store')
   const [sql, , id, owner] = details.mock.calls[0]
+  expect(sql.join('?')).toContain('SELECT id, location, prompt, "createdAt"')
   expect(sql.join('?')).toContain('WHERE id = ? AND "userId" = ?')
   expect([id, owner]).toEqual(['image', 'owner'])
   user.mockResolvedValueOnce(null)
-  expect((await GET(request, props)).status).toBe(401)
-  expect(details).toHaveBeenCalledTimes(1)
+  const unauthDetail = await GET(request, props)
+  expect(unauthDetail.status).toBe(401)
+  expect(unauthDetail.headers.get('cache-control')).toBe('private, no-store, max-age=0, must-revalidate')
+  expect(details).toHaveBeenCalledTimes(2)
+
+  details.mockRejectedValueOnce(new Error('db failure secret-prompt-fragment'))
+  const failedDetail = await GET(request, props)
+  expect(failedDetail.status).toBe(503)
+  expect(failedDetail.headers.get('cache-control')).toBe('private, no-store, max-age=0, must-revalidate')
+  const failedText = await failedDetail.text()
+  expect(failedText).toBe('{"success":false,"error":{"code":"IMAGE_UNAVAILABLE"}}')
+  expect(failedText).not.toContain('secret-prompt-fragment')
 })
 
 test('aborts deletion before revocation when tasks cannot be persisted', async () => {

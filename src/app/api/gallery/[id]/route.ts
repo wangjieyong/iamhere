@@ -12,16 +12,22 @@ export async function GET(_request: Request, { params }: Context) {
     if (!userId) return imageError(401, 'UNAUTHORIZED')
     const { id } = await params
     const [image] = await prisma.$queryRaw<{
-      id: string; location: string; createdAt: Date; historicalPlaceholder: boolean
+      id: string; location: string; prompt: string; createdAt: Date; historicalPlaceholder: boolean
     }[]>`
-      SELECT id, location, "createdAt", ${isHistoricalPlaceholder} AS "historicalPlaceholder"
+      SELECT id, location, prompt, "createdAt", ${isHistoricalPlaceholder} AS "historicalPlaceholder"
       FROM "GeneratedImage" WHERE id = ${id} AND "userId" = ${userId}
     `
     if (!image) return imageError(404, 'NOT_FOUND')
-    const { historicalPlaceholder, ...details } = image
-    return imageJson(historicalPlaceholder
-      ? { id, createdAt: details.createdAt, status: 'historical-placeholder' }
-      : { ...details, imageUrl: resolveGalleryImageUrls(id).imageUrl })
+    if (image.historicalPlaceholder) {
+      return imageJson({ id: image.id, createdAt: image.createdAt, status: 'historical-placeholder' })
+    }
+    return imageJson({
+      id: image.id,
+      location: image.location,
+      prompt: image.prompt,
+      createdAt: image.createdAt,
+      imageUrl: resolveGalleryImageUrls(id).imageUrl,
+    })
   } catch {
     return imageError(503, 'IMAGE_UNAVAILABLE')
   }
