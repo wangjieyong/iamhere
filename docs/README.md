@@ -4,6 +4,10 @@
 
 ## 📋 文档目录
 
+### 项目接手与交付
+- [协作约定](../AGENTS.md) · [项目卡](work/project.md) · [接入与换机清单](work/checklist.md)
+- [已合并需求与验收对照](work/delivery.md) · [单项任务记录模板](work/record.md)
+
 ### 🚀 部署相关
 - **[部署指南](../DEPLOYMENT.md)** - 完整的部署配置说明
 - **[Vercel部署](deployment/DEPLOY_TO_VERCEL.md)** - Vercel平台部署详细步骤
