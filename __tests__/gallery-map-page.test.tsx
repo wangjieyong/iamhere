@@ -40,6 +40,71 @@ interface FakeMapRecord {
 const mapRecords: FakeMapRecord[] = []
 let mapConstructorShouldThrow = false
 let customProjector: ((lngLat: [number, number]) => { x: number; y: number }) | null = null
+let onFitBounds: ((record: FakeMapRecord, args: unknown[]) => void) | null = null
+
+function mercatorX(lng: number): number {
+  return (lng + 180) / 360
+}
+
+function mercatorY(lat: number): number {
+  const clamped = Math.max(-85.05112878, Math.min(85.05112878, lat))
+  const sin = Math.sin((clamped * Math.PI) / 180)
+  return 0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)
+}
+
+function applyMercatorFitBounds(
+  record: FakeMapRecord,
+  args: unknown[],
+  viewport: { width: number; height: number }
+) {
+  const [[west, south], [east, north]] = args[0] as [[number, number], [number, number]]
+  const opts = (args[1] ?? {}) as { padding?: number; maxZoom?: number }
+  const padding = typeof opts.padding === 'number' ? opts.padding : 0
+  const maxZoom = typeof opts.maxZoom === 'number' ? opts.maxZoom : 12
+
+  const availW = Math.max(1, viewport.width - padding * 2)
+  const availH = Math.max(1, viewport.height - padding * 2)
+
+  const dx = Math.abs(mercatorX(east) - mercatorX(west))
+  const dy = Math.abs(mercatorY(south) - mercatorY(north))
+
+  const zoomX = dx > 0 ? Math.log2(availW / (512 * dx)) : maxZoom
+  const zoomY = dy > 0 ? Math.log2(availH / (512 * dy)) : maxZoom
+  const zoom = Math.min(maxZoom, zoomX, zoomY)
+
+  record.center = { lng: (west + east) / 2, lat: (south + north) / 2 }
+  record.zoom = zoom
+}
+
+function parseMarkerPosition(wrapper: HTMLElement): { x: number; y: number } {
+  const match = wrapper.style.transform.match(
+    /translate3d\(\s*([+-]?\d+(?:\.\d+)?)px,\s*([+-]?\d+(?:\.\d+)?)px/
+  )
+  if (!match) {
+    throw new Error(`Unexpected marker transform: ${wrapper.style.transform}`)
+  }
+  return {
+    x: Number.parseFloat(match[1]),
+    y: Number.parseFloat(match[2]),
+  }
+}
+
+function createWebMercatorProjector(
+  getRecord: () => FakeMapRecord,
+  viewport: { width: number; height: number },
+  projectedCalls?: [number, number][]
+) {
+  return (lngLat: [number, number]) => {
+    projectedCalls?.push(lngLat)
+    const record = getRecord()
+    const worldSize = 512 * Math.pow(2, record.zoom)
+    const x =
+      viewport.width / 2 + (mercatorX(lngLat[0]) - mercatorX(record.center.lng)) * worldSize
+    const y =
+      viewport.height / 2 + (mercatorY(lngLat[1]) - mercatorY(record.center.lat)) * worldSize
+    return { x, y }
+  }
+}
 
 jest.mock('mapbox-gl', () => {
   class MockMap {
@@ -115,6 +180,7 @@ jest.mock('mapbox-gl', () => {
 
     fitBounds(...args: unknown[]) {
       this.record.fitBoundsCalls.push(args)
+      onFitBounds?.(this.record, args)
     }
 
     jumpTo(opts: { center?: [number, number]; zoom?: number }) {
@@ -212,6 +278,7 @@ describe('GalleryPage My Travel Map (AC-01 ~ AC-07)', () => {
     mapRecords.length = 0
     mapConstructorShouldThrow = false
     customProjector = null
+    onFitBounds = null
     document.cookie = 'locale=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/'
 
     ;(isMapboxConfigured as jest.Mock).mockReturnValue(true)
@@ -299,6 +366,8 @@ describe('GalleryPage My Travel Map (AC-01 ~ AC-07)', () => {
 
     await waitFor(() => expect(mapRecords).toHaveLength(1))
     expect(mapRecords[0].options.style).toBe('mapbox://styles/mapbox/light-v11')
+    expect(mapRecords[0].options.projection).toBe('mercator')
+    expect(mapRecords[0].options.renderWorldCopies).toBe(true)
     expect(mapRecords[0].fitBoundsCalls.length).toBeGreaterThanOrEqual(1)
     const initialFitCount = mapRecords[0].fitBoundsCalls.length
 
@@ -1674,5 +1743,274 @@ describe('GalleryPage My Travel Map (AC-01 ~ AC-07)', () => {
       expect(within(gridPanel).getAllByText(`City ${idx}`)).toHaveLength(1)
     }
     expect(screen.queryByRole('button', { name: 'Load More' })).not.toBeInTheDocument()
+  })
+
+  it('2D Mercator regression: locks mercator projection and prevents antipodal cross-continent bleed-through and false clustering', async () => {
+    const viewport = { width: 800, height: 600 }
+    const globalItems = [
+      makeMapPhoto('paris', 'Paris', 48.8584, 2.2945, '2026-03-05T10:00:00.000Z'),
+      makeMapPhoto('nyc', 'New York', 40.7128, -74.006, '2026-03-04T10:00:00.000Z'),
+      makeMapPhoto('tokyo', 'Tokyo', 35.6762, 139.6503, '2026-03-03T10:00:00.000Z'),
+      makeMapPhoto('sydney', 'Sydney', -33.8688, 151.2093, '2026-03-02T10:00:00.000Z'),
+      makeMapPhoto('honolulu', 'Honolulu', 21.3069, -157.8583, '2026-03-01T10:00:00.000Z'),
+    ]
+
+    onFitBounds = (record, args) => applyMercatorFitBounds(record, args, viewport)
+    customProjector = createWebMercatorProjector(() => mapRecords[0], viewport)
+
+    mockFetch.mockImplementation(async (url: string) => {
+      if (url === '/api/gallery?page=1&limit=12') {
+        return createJsonResponse({
+          images: [makeGridPhoto('paris', 'Paris', 48.8584, 2.2945, '2026-03-05T10:00:00.000Z')],
+          total: 5,
+          page: 1,
+          limit: 12,
+          totalPages: 1,
+          hasMore: false,
+        })
+      }
+      if (url === '/api/gallery/map') {
+        return createJsonResponse({
+          images: globalItems,
+          total: 5,
+          mappedCount: 5,
+          unmappedCount: 0,
+        })
+      }
+      return createJsonResponse({})
+    })
+
+    render(<GalleryPage />)
+    expect(await screen.findByText('Paris')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId('gallery-view-map'))
+    await screen.findByTestId('gallery-map-container')
+    await waitFor(() => expect(mapRecords).toHaveLength(1))
+
+    expect(mapRecords[0].options.style).toBe('mapbox://styles/mapbox/light-v11')
+    expect(mapRecords[0].options.projection).toBe('mercator')
+    expect(mapRecords[0].options.renderWorldCopies).toBe(true)
+
+    const markersContainer = screen.getByTestId('gallery-map-markers')
+    const locationMarkers = await within(markersContainer).findAllByTestId(/^map-marker-loc:/)
+    expect(locationMarkers).toHaveLength(5)
+    expect(within(markersContainer).queryAllByTestId(/^map-marker-cluster:/)).toHaveLength(0)
+
+    // Every global marker wrapper projects inside the 800x600 2D Mercator viewport
+    const locationWrappers = within(markersContainer).getAllByTestId(/^map-marker-wrapper-loc:/)
+    expect(locationWrappers).toHaveLength(5)
+    for (const wrapper of locationWrappers) {
+      const { x, y } = parseMarkerPosition(wrapper)
+      expect(x).toBeGreaterThanOrEqual(0)
+      expect(x).toBeLessThanOrEqual(viewport.width)
+      expect(y).toBeGreaterThanOrEqual(0)
+      expect(y).toBeLessThanOrEqual(viewport.height)
+    }
+
+    // Fit All triggers animated fitBounds (duration: 350)
+    const fitCountBefore = mapRecords[0].fitBoundsCalls.length
+    fireEvent.click(screen.getByTestId('gallery-map-fit-all'))
+    expect(mapRecords[0].fitBoundsCalls).toHaveLength(fitCountBefore + 1)
+    expect(mapRecords[0].fitBoundsCalls[fitCountBefore][1]).toEqual(
+      expect.objectContaining({ duration: 350, maxZoom: 12, padding: 64 })
+    )
+  })
+
+  it('2D Mercator regression: fits cross-dateline bounds (east > 180) and aligns world-copy longitudes cleanly', async () => {
+    const viewport = { width: 800, height: 600 }
+    const pacificItems = [
+      makeMapPhoto('tokyo', 'Tokyo', 35.6762, 139.6503, '2026-03-03T10:00:00.000Z'),
+      makeMapPhoto('fiji', 'Fiji', -18.1416, 178.4419, '2026-03-02T10:00:00.000Z'),
+      makeMapPhoto('honolulu', 'Honolulu', 21.3069, -157.8583, '2026-03-01T10:00:00.000Z'),
+    ]
+
+    const projectedCalls: [number, number][] = []
+    onFitBounds = (record, args) => applyMercatorFitBounds(record, args, viewport)
+    customProjector = createWebMercatorProjector(() => mapRecords[0], viewport, projectedCalls)
+
+    mockFetch.mockImplementation(async (url: string) => {
+      if (url === '/api/gallery?page=1&limit=12') {
+        return createJsonResponse({
+          images: [makeGridPhoto('tokyo', 'Tokyo', 35.6762, 139.6503, '2026-03-03T10:00:00.000Z')],
+          total: 3,
+          page: 1,
+          limit: 12,
+          totalPages: 1,
+          hasMore: false,
+        })
+      }
+      if (url === '/api/gallery/map') {
+        return createJsonResponse({
+          images: pacificItems,
+          total: 3,
+          mappedCount: 3,
+          unmappedCount: 0,
+        })
+      }
+      return createJsonResponse({})
+    })
+
+    render(<GalleryPage />)
+    expect(await screen.findByText('Tokyo')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId('gallery-view-map'))
+    await screen.findByTestId('gallery-map-container')
+    await waitFor(() => expect(mapRecords).toHaveLength(1))
+
+    expect(mapRecords[0].options.projection).toBe('mercator')
+    expect(mapRecords[0].options.renderWorldCopies).toBe(true)
+    expect(mapRecords[0].fitBoundsCalls).toHaveLength(1)
+
+    const [initialBounds, initialOpts] = mapRecords[0].fitBoundsCalls[0] as [
+      [[number, number], [number, number]],
+      { padding: number; maxZoom: number; duration: number },
+    ]
+    expect(initialBounds[0][0]).toBeCloseTo(139.6503, 4)
+    expect(initialBounds[0][1]).toBeCloseTo(-18.1416, 4)
+    expect(initialBounds[1][0]).toBeCloseTo(202.1417, 4)
+    expect(initialBounds[1][0]).toBeGreaterThan(180)
+    expect(initialBounds[1][1]).toBeCloseTo(35.6762, 4)
+    expect(initialOpts).toEqual({ padding: 64, maxZoom: 12, duration: 0 })
+
+    // Honolulu (-157.8583) aligns to the Pacific world copy (~202.1417) relative to center ~170.9
+    const tokyoWrapper = await screen.findByTestId('map-marker-wrapper-loc:35.6762,139.6503')
+    const fijiWrapper = screen.getByTestId('map-marker-wrapper-loc:-18.1416,178.4419')
+    const honoluluWrapper = screen.getByTestId('map-marker-wrapper-loc:21.3069,-157.8583')
+
+    expect(projectedCalls.some(([lng, lat]) => Math.abs(lat - 21.3069) < 1e-4 && Math.abs(lng - 202.1417) < 1e-4)).toBe(true)
+
+    const { x: tokyoX } = parseMarkerPosition(tokyoWrapper)
+    const { x: fijiX } = parseMarkerPosition(fijiWrapper)
+    const { x: honoluluX } = parseMarkerPosition(honoluluWrapper)
+    expect(tokyoX).toBeLessThan(fijiX)
+    expect(fijiX).toBeLessThan(honoluluX)
+
+    // Clicking Fit All re-applies the same cross-dateline bounds with animation
+    fireEvent.click(screen.getByTestId('gallery-map-fit-all'))
+    expect(mapRecords[0].fitBoundsCalls).toHaveLength(2)
+    const [fitAllBounds, fitAllOpts] = mapRecords[0].fitBoundsCalls[1] as [
+      [[number, number], [number, number]],
+      { padding: number; maxZoom: number; duration: number },
+    ]
+    expect(fitAllBounds[0][0]).toBeCloseTo(139.6503, 4)
+    expect(fitAllBounds[1][0]).toBeCloseTo(202.1417, 4)
+    expect(fitAllOpts).toEqual({ padding: 64, maxZoom: 12, duration: 350 })
+  })
+
+  it('2D Mercator regression: defers initial fit until container has non-zero dimensions, preserves viewport on toggle, and clamps narrow viewport padding', async () => {
+    const originalResizeObserver = global.ResizeObserver
+    const resizeCallbacks: ResizeObserverCallback[] = []
+    let currentWidth = 0
+    let currentHeight = 0
+
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get: () => currentWidth,
+    })
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+      configurable: true,
+      get: () => currentHeight,
+    })
+    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      () =>
+        ({
+          width: currentWidth,
+          height: currentHeight,
+          top: 0,
+          left: 0,
+          right: currentWidth,
+          bottom: currentHeight,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect
+    )
+
+    global.ResizeObserver = class MockResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        resizeCallbacks.push(callback)
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver
+
+    try {
+      mockFetch.mockImplementation(async (url: string) => {
+        if (url === '/api/gallery?page=1&limit=12') {
+          return createJsonResponse({
+            images: [makeGridPhoto('paris', 'Paris', 48.8584, 2.2945, '2026-03-02T10:00:00.000Z')],
+            total: 2,
+            page: 1,
+            limit: 12,
+            totalPages: 1,
+            hasMore: false,
+          })
+        }
+        if (url === '/api/gallery/map') {
+          return createJsonResponse({
+            images: [
+              makeMapPhoto('paris', 'Paris', 48.8584, 2.2945, '2026-03-02T10:00:00.000Z'),
+              makeMapPhoto('tokyo', 'Tokyo', 35.6762, 139.6503, '2026-03-01T10:00:00.000Z'),
+            ],
+            total: 2,
+            mappedCount: 2,
+            unmappedCount: 0,
+          })
+        }
+        return createJsonResponse({})
+      })
+
+      render(<GalleryPage />)
+      expect(await screen.findByText('Paris')).toBeInTheDocument()
+
+      // Switch to Map while container is 0x0 -> map initializes, load completes, initial fit is deferred
+      fireEvent.click(screen.getByTestId('gallery-view-map'))
+      await screen.findByTestId('gallery-map-container')
+      await waitFor(() => expect(mapRecords).toHaveLength(1))
+      await waitFor(() =>
+        expect(screen.queryByTestId('gallery-map-canvas-skeleton')).not.toBeInTheDocument()
+      )
+
+      expect(mapRecords[0].fitBoundsCalls).toHaveLength(0)
+      expect(resizeCallbacks.length).toBeGreaterThanOrEqual(1)
+
+      // Container receives valid 800x600 size -> ResizeObserver resizes, fits once, and renders markers
+      currentWidth = 800
+      currentHeight = 600
+      await act(async () => {
+        resizeCallbacks.forEach((cb) => cb([], {} as ResizeObserver))
+      })
+
+      expect(mapRecords[0].resizeCount).toBeGreaterThanOrEqual(1)
+      expect(mapRecords[0].fitBoundsCalls).toHaveLength(1)
+      expect(await screen.findByTestId('map-marker-loc:48.8584,2.2945')).toBeInTheDocument()
+      expect(screen.getByTestId('map-marker-loc:35.6762,139.6503')).toBeInTheDocument()
+
+      // Subsequent resize and Grid <-> Map toggles must NOT re-trigger fitBounds
+      await act(async () => {
+        resizeCallbacks.forEach((cb) => cb([], {} as ResizeObserver))
+      })
+      fireEvent.click(screen.getByTestId('gallery-view-grid'))
+      fireEvent.click(screen.getByTestId('gallery-view-map'))
+      fireEvent.click(screen.getByTestId('gallery-view-grid'))
+      fireEvent.click(screen.getByTestId('gallery-view-map'))
+      expect(mapRecords[0].fitBoundsCalls).toHaveLength(1)
+
+      // Narrow 120x100 viewport -> Fit All clamps padding safely (<= 25, so padding * 2 < min(width, height))
+      currentWidth = 120
+      currentHeight = 100
+      fireEvent.click(screen.getByTestId('gallery-map-fit-all'))
+      expect(mapRecords[0].fitBoundsCalls).toHaveLength(2)
+      const [, narrowOpts] = mapRecords[0].fitBoundsCalls[1] as [
+        unknown,
+        { padding: number; maxZoom: number; duration: number },
+      ]
+      expect(narrowOpts.padding).toBe(25)
+      expect(narrowOpts.padding * 2).toBeLessThan(Math.min(currentWidth, currentHeight))
+      expect(narrowOpts.duration).toBe(350)
+    } finally {
+      global.ResizeObserver = originalResizeObserver
+    }
   })
 })

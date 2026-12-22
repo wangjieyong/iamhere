@@ -27,6 +27,19 @@ import { GalleryMapPopover, type MapPopoverData } from "./gallery-map-popover"
 
 type MapboxGlModule = typeof import("mapbox-gl").default
 
+function getElementSize(element: HTMLElement | null): { width: number; height: number } {
+  if (!element) return { width: 0, height: 0 }
+  const width = element.clientWidth || element.getBoundingClientRect().width
+  const height = element.clientHeight || element.getBoundingClientRect().height
+  return { width, height }
+}
+
+function computeSafeFitPadding(width: number, height: number): number {
+  const basePadding = width < 640 ? 36 : 64
+  const maxSafePadding = Math.max(0, Math.floor(Math.min(width, height) / 4))
+  return Math.min(basePadding, maxSafePadding)
+}
+
 export interface GalleryMapProps {
   items: GalleryMapItem[]
   isVisible: boolean
@@ -74,8 +87,7 @@ export default function GalleryMap({
     const container = containerRef.current
     if (!map || !container || !isVisibleRef.current) return
 
-    const width = container.clientWidth || container.getBoundingClientRect().width
-    const height = container.clientHeight || container.getBoundingClientRect().height
+    const { width, height } = getElementSize(container)
     if (width <= 0 || height <= 0) return
 
     const center = map.getCenter()
@@ -102,12 +114,18 @@ export default function GalleryMap({
   }, [projectClustersNow])
 
   const applyFitAll = useCallback(
-    (map: import("mapbox-gl").Map, currentGroups: readonly LocationGroup[], animate: boolean) => {
+    (
+      map: import("mapbox-gl").Map,
+      currentGroups: readonly LocationGroup[],
+      animate: boolean
+    ): boolean => {
       const fit = computeViewportFit(currentGroups)
-      if (!fit) return
+      if (!fit) return false
 
-      const containerWidth = containerRef.current?.clientWidth ?? 1024
-      const padding = containerWidth < 640 ? 36 : 64
+      const { width, height } = getElementSize(containerRef.current)
+      if (width <= 0 || height <= 0) return false
+
+      const padding = computeSafeFitPadding(width, height)
 
       if (fit.kind === "single") {
         if (animate) {
@@ -122,8 +140,22 @@ export default function GalleryMap({
           duration: animate ? 350 : 0,
         })
       }
+      return true
     },
     []
+  )
+
+  const tryInitialFit = useCallback(
+    (map: import("mapbox-gl").Map): boolean => {
+      if (hasFittedInitialRef.current) return false
+      if (!isVisibleRef.current || groupsRef.current.length === 0) return false
+      const fitted = applyFitAll(map, groupsRef.current, false)
+      if (fitted) {
+        hasFittedInitialRef.current = true
+      }
+      return fitted
+    },
+    [applyFitAll]
   )
 
   // Initialize a single Mapbox instance once when data & container are available
@@ -158,9 +190,12 @@ export default function GalleryMap({
       if (cancelled || !localMap) return
       hasStyleLoadedRef.current = true
       setIsMapReady(true)
-      if (!hasFittedInitialRef.current && groupsRef.current.length > 0) {
-        hasFittedInitialRef.current = true
-        applyFitAll(localMap, groupsRef.current, false)
+      if (!hasFittedInitialRef.current && isVisibleRef.current) {
+        const { width, height } = getElementSize(containerRef.current)
+        if (width > 0 && height > 0) {
+          localMap.resize()
+          tryInitialFit(localMap)
+        }
       }
       projectClustersNow()
     }
@@ -198,6 +233,8 @@ export default function GalleryMap({
         const mapInstance = new mapboxgl.Map({
           container: containerRef.current,
           style: MAPBOX_CONFIG.galleryLightStyle,
+          projection: "mercator",
+          renderWorldCopies: true,
           center: initialCenter,
           zoom: initialZoom,
           accessToken: getMapboxAccessToken(),
@@ -214,18 +251,21 @@ export default function GalleryMap({
         mapInstance.on("click", handleMapClick)
         mapInstance.on("error", handleError)
 
-        // Apply initial bounds immediately if already multi-point and project right away
-        if (groupsRef.current.length > 0) {
-          hasFittedInitialRef.current = true
-          applyFitAll(mapInstance, groupsRef.current, false)
+        // Apply initial bounds immediately when visible and measured; otherwise defer until ready
+        if (tryInitialFit(mapInstance)) {
           projectClustersNow()
         }
 
         if (typeof ResizeObserver !== "undefined" && containerRef.current) {
           resizeObserver = new ResizeObserver(() => {
             if (!cancelled && isVisibleRef.current && mapRef.current) {
-              mapRef.current.resize()
-              scheduleProject()
+              const map = mapRef.current
+              map.resize()
+              if (tryInitialFit(map)) {
+                projectClustersNow()
+              } else {
+                scheduleProject()
+              }
             }
           })
           resizeObserver.observe(containerRef.current)
@@ -278,8 +318,9 @@ export default function GalleryMap({
     const map = mapRef.current
     if (!map) return
     map.resize()
+    tryInitialFit(map)
     projectClustersNow()
-  }, [isVisible, projectClustersNow])
+  }, [isVisible, tryInitialFit, projectClustersNow])
 
   // Re-project markers and reconcile selection when items change (e.g. after delete)
   useEffect(() => {

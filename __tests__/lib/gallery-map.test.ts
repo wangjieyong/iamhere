@@ -183,4 +183,66 @@ describe('gallery-map pure helpers', () => {
       unmappedCount: 1,
     })
   })
+
+  it('keeps five-continent antipodal locations aligned in 2D Web Mercator bounds without cross-hemisphere false clustering', () => {
+    const items = [
+      makeItem('paris', 48.8584, 2.2945, 'Paris'),
+      makeItem('nyc', 40.7128, -74.006, 'New York'),
+      makeItem('tokyo', 35.6762, 139.6503, 'Tokyo'),
+      makeItem('sydney', -33.8688, 151.2093, 'Sydney'),
+      makeItem('honolulu', 21.3069, -157.8583, 'Honolulu'),
+    ]
+    const groups = groupMapItemsByCoordinate(items)
+    const fit = computeViewportFit(groups)
+    expect(fit?.kind).toBe('bounds')
+    if (!fit || fit.kind !== 'bounds') return
+
+    const [[west, south], [east, north]] = fit.bounds
+    const centerLng = (west + east) / 2
+    const centerLat = (south + north) / 2
+
+    const mercatorX = (lng: number) => (lng + 180) / 360
+    const mercatorY = (lat: number) => {
+      const clamped = clampMercatorLat(lat)
+      const sin = Math.sin((clamped * Math.PI) / 180)
+      return 0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)
+    }
+
+    for (const group of groups) {
+      const alignedLng = alignLongitudeToCenter(group.lng, centerLng)
+      expect(alignedLng).toBeGreaterThanOrEqual(west - 1e-6)
+      expect(alignedLng).toBeLessThanOrEqual(east + 1e-6)
+      expect(Math.abs(alignedLng - centerLng)).toBeLessThanOrEqual(180 + 1e-6)
+    }
+
+    const viewport = { width: 800, height: 600 }
+    const padding = 64
+    const availW = viewport.width - padding * 2
+    const availH = viewport.height - padding * 2
+    const zoom = Math.min(
+      fit.maxZoom,
+      Math.log2(availW / (512 * Math.abs(mercatorX(east) - mercatorX(west)))),
+      Math.log2(availH / (512 * Math.abs(mercatorY(south) - mercatorY(north))))
+    )
+    const worldSize = 512 * Math.pow(2, zoom)
+
+    const clusters = clusterVisibleGroups(
+      groups,
+      ([lng, lat]) => ({
+        x: viewport.width / 2 + (mercatorX(lng) - mercatorX(centerLng)) * worldSize,
+        y: viewport.height / 2 + (mercatorY(lat) - mercatorY(centerLat)) * worldSize,
+      }),
+      viewport,
+      centerLng
+    )
+
+    expect(clusters).toHaveLength(5)
+    expect(clusters.every((cluster) => !cluster.isMultiLocation && cluster.count === 1)).toBe(true)
+    for (const cluster of clusters) {
+      expect(cluster.x).toBeGreaterThanOrEqual(0)
+      expect(cluster.x).toBeLessThanOrEqual(viewport.width)
+      expect(cluster.y).toBeGreaterThanOrEqual(0)
+      expect(cluster.y).toBeLessThanOrEqual(viewport.height)
+    }
+  })
 })
